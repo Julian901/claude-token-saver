@@ -1,0 +1,8 @@
+{
+  "pi_cmd": "pi",
+  "qwen_port": 18742,
+  "qwen_start_cmd": "~/qwen4/start-qwen.sh",
+  "fcc_port": 8082,
+  "idle_seconds": 600,
+  "weekly_reset": {"weekday": 0, "hour": 22}
+}
