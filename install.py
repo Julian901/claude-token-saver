@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install claude-token-saver: route skill, route_guard hook, settings, pi worker config.
 Idempotent. Backs up every file it changes (*.bak-token-saver). Use --dry-run to preview."""
-import argparse, json, shutil, sys, time
+import argparse, json, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,9 +35,10 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--qwen-port', type=int, default=18742)
     ap.add_argument('--fcc-port', type=int, default=8082)
+    ap.add_argument('--no-mcp', action='store_true', help='do not register the route MCP server')
     ap.add_argument('--no-autocompact', action='store_true', help='do not set CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70')
     a = ap.parse_args(); dry = a.dry_run
-    say('[1/5] skill + hook files')
+    say('[1/6] skill + hook files')
     for src, dst in ((HERE / 'skills/route', CLAUDE / 'skills/route'),):
         say(f'  copy {src} -> {dst}')
         if not dry:
@@ -48,7 +49,7 @@ def main():
         shutil.copy2(HERE / 'hooks/route_guard.py', CLAUDE / 'hooks/route_guard.py')
         (CLAUDE / 'skills/route/route.py').chmod(0o755)
 
-    say('[2/5] ~/.claude/settings.json (hooks, env)')
+    say('[2/6] ~/.claude/settings.json (hooks, env)')
     sp = CLAUDE / 'settings.json'
     try:
         s = json.loads(sp.read_text())
@@ -67,7 +68,7 @@ def main():
     backup(sp, dry)
     write(sp, json.dumps(s, indent=2, ensure_ascii=False), dry)
 
-    say('[3/5] ~/.claude/CLAUDE.md (routing rules between markers)')
+    say('[3/6] ~/.claude/CLAUDE.md (routing rules between markers)')
     cp = CLAUDE / 'CLAUDE.md'
     old = cp.read_text() if cp.exists() else ''
     block = f'{MARK_A}\n{(HERE / "templates/CLAUDE.snippet.md").read_text().strip()}\n{MARK_B}'
@@ -79,7 +80,7 @@ def main():
     backup(cp, dry)
     write(cp, new, dry)
 
-    say('[4/5] ~/.config/route (config + pi worker models)')
+    say('[4/6] ~/.config/route (config + pi worker models)')
     if not (CONF / 'config.json').exists():
         cfg = json.loads((HERE / 'templates/config.example.json').read_text())
         cfg.update(qwen_port=a.qwen_port, fcc_port=a.fcc_port, qwen_start_cmd='')
@@ -92,8 +93,24 @@ def main():
         if not (CONF / 'pi' / name).exists():
             write(CONF / 'pi' / name, body, dry)
 
-    say('[5/5] done. Restart Claude Code. Next (see README): install pi, Free Claude Code + Nvidia key,')
-    say('      optional: RTK, read-once hook, local Qwen4 (set "qwen_start_cmd" in ~/.config/route/config.json).')
+    say('[5/6] MCP server (native tool route_delegate)')
+    mcp_dst = CLAUDE / 'mcp/route_mcp.py'
+    if a.no_mcp:
+        say('  skipped (--no-mcp)')
+    else:
+        say(f'  copy mcp/route_mcp.py -> {mcp_dst}')
+        if not dry:
+            mcp_dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(HERE / 'mcp/route_mcp.py', mcp_dst)
+        cmd = ['claude', 'mcp', 'add', '-s', 'user', 'route', '--', 'python3', str(mcp_dst)]
+        if shutil.which('claude') and not dry:
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            say('  registered' if r.returncode == 0 else f'  already registered or failed ({r.stderr.strip()[:120]}); manual: {" ".join(cmd)}')
+        else:
+            say(f'  register manually: {" ".join(cmd)}')
+
+    say('[6/6] done. Restart Claude Code. Next (see README): install pi, Free Claude Code + Nvidia key,')
+    say('      optional: trim-2 launcher scripts/claude-trim.sh, RTK, read-once hook, local Qwen4 (set "qwen_start_cmd" in ~/.config/route/config.json).')
     say('      Check: python3 ~/.claude/skills/route/route.py status')
 
 
