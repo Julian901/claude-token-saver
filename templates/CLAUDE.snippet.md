@@ -9,3 +9,8 @@
 - Targeted searches (exact pattern + path), not exploratory reads.
 - No narration between tool calls. At most one question per turn.
 - When a task is done and the next is unrelated, suggest `/clear`.
+
+## Code and logic (not UI/design) - idea from ponytail, quality-neutral
+- Before writing a new helper, search the codebase for an existing one and use it the way surrounding code does.
+- Do not add a dependency for a few lines of code.
+- Bug fix: grep every caller of the function first, then fix the root cause once in the shared code.
