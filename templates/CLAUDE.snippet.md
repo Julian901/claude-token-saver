@@ -14,3 +14,12 @@
 - Before writing a new helper, search the codebase for an existing one and use it the way surrounding code does.
 - Do not add a dependency for a few lines of code.
 - Bug fix: grep every caller of the function first, then fix the root cause once in the shared code.
+
+## Project memory (project CLAUDE.md) - strict gate, default is DO NOT WRITE
+- At the end of a task, propose at most ONE line (never write silently; ask the user "add to CLAUDE.md?"), only if ALL four are true:
+  1. Not derivable from the code, config or git history in a minute of reading.
+  2. Forgetting it would make a future task wrong or inconsistent (e.g. a design rule, a naming convention, a decision with a reason, a trap).
+  3. Applies to future tasks, not only the task just finished.
+  4. Stable: unlikely to change within weeks.
+- Never write: what was done, file lists, change logs, bug history, temporary state, anything the code already shows. When unsure, do not propose.
+- Replace or merge an outdated line instead of appending. Keep the project CLAUDE.md under ~60 lines; if over, propose removing lines first.
