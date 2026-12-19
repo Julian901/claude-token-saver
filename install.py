@@ -114,7 +114,7 @@ def main():
             say(f'  register manually: {" ".join(cmd)}')
 
     say('[6/6] done. Restart Claude Code. Next (see README): install pi, Free Claude Code + Nvidia key,')
-    say('      optional: trim-2 launcher scripts/claude-trim.sh, RTK, read-once hook, local Qwen4 (set "qwen_start_cmd" in ~/.config/route/config.json).')
+    say('      optional: python3 scripts/context-audit.py, RTK, read-once hook, local Qwen4 (set "qwen_start_cmd" in ~/.config/route/config.json).')
     say('      Check: python3 ~/.claude/skills/route/route.py status')
 
 
