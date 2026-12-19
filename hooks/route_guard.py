@@ -1,47 +1,67 @@
 #!/usr/bin/env python3
-"""Deterministic enforcement for the `route` skill (skills alone fire ~50% of the time).
-  prompt : UserPromptSubmit - inject routing order when prompt looks like heavy read/search work
-  tool   : PreToolUse - block Claude's own broad search/read sprees, point to route.py
-Escape hatch: add '# noroute' to a Bash command, or retry once after the notice (Grep/Glob/Read)."""
-import json, os, re, sys, time
+"""route_guard (UserPromptSubmit only; never blocks anything).
+ 1. Context-size warning shown to the USER (systemMessage, costs no model tokens): in measured sessions ~75% of the
+    weekly budget was cache reads, i.e. it scales with context size x turns, so /clear or /compact at a natural break
+    is the biggest lever.
+ 2. A one-line routing hint for the model, only when the prompt explicitly asks for a big read/scan.
+Tuning: ROUTE_CTX_WARN (tokens, default 250000), ROUTE_CTX_EVERY (prompts between warnings, default 8)."""
+import json, os, re, sys, tempfile
+
 mode = sys.argv[1] if len(sys.argv) > 1 else ''
 try:
     d = json.load(sys.stdin)
 except Exception:
     sys.exit(0)
-sid = re.sub(r'\W', '', d.get('session_id', 'x'))[:40]
-state = f'/tmp/route_guard_{sid}.json'
-def load():
-    try: return json.load(open(state))
-    except Exception: return {'n': 0, 'warned': False}
-R = 'python3 ~/.claude/skills/route/route.py'
-if mode == 'prompt':
-    json.dump({'n': 0, 'warned': False}, open(state, 'w'))
-    p = d.get('prompt', '').lower()
-    heavy = re.search(r'найд|поиск|все места|проанализ|разбер|лог|логи|скриншот|картин|изображен|прочита\w* все|просмотр|аудит|summar|find all|search|scan|audit|grep|каждый файл|по всему|в папке', p)
-    build = re.search(r'сайт|дизайн|верст|интерфейс|ui\b|ux\b|landing|лендинг|логик', p)
-    if heavy:
-        print('ROUTE RULE (hook): this looks like read/search/extract work. DO NOT grep -r / read many files yourself. '
-              f'FIRST delegate: {R} qwen "<exact brief + output format, max 20 lines>" --cwd <dir> '
-              '(--image for screenshots, --private for sensitive files). Spot-check 1-2 cited lines, then answer.'
-              + (' User ban: workers read/search only, never design/logic/code for sites.' if build else ''))
+if mode != 'prompt':          # old installs still call `tool`; do nothing (blocking hooks cost extra turns)
     sys.exit(0)
-if mode == 'tool':
-    tool = d.get('tool_name', ''); ti = d.get('tool_input', {}) or {}
-    if tool == 'Bash':
-        c = ti.get('command', '')
-        if 'route.py' in c or '# noroute' in c:
-            sys.exit(0)
-        if re.search(r'\bgrep\b[^|;&]*\s-[a-zA-Z]*[rR]|\brg\b|\bgrep\b[^|;&]*--recursive|\bfind\b[^|;&]*(-exec|-name|-iname)[^|;&]*\|\s*(xargs|grep)|\bag\b', c):
-            print(f'ROUTE GUARD: broad recursive search blocked. Delegate: {R} qwen "<brief>" --cwd <dir>. '
-                  'If the search is tiny and targeted, retry with "# noroute" appended to the command.', file=sys.stderr)
-            sys.exit(2)
-        sys.exit(0)
-    if tool in ('Grep', 'Glob', 'Read'):
-        s = load(); s['n'] += 1; json.dump(s, open(state, 'w'))
-        if s['n'] >= 6 and not s['warned']:
-            s['warned'] = True; json.dump(s, open(state, 'w'))
-            print(f'ROUTE GUARD: {s["n"]} read/search calls this turn. Offload the rest: {R} qwen "<brief>" --cwd <dir> '
-                  '(blocked once; a retry is allowed if delegation is wrong for this task).', file=sys.stderr)
-            sys.exit(2)
-sys.exit(0)
+
+sid = re.sub(r'\W', '', d.get('session_id', 'x'))[:40]
+state = os.path.join(tempfile.gettempdir(), f'route_guard_{sid}.json')
+try:
+    st = json.load(open(state))
+except Exception:
+    st = {'n': 0}
+st['n'] = st.get('n', 0) + 1
+out, ctx_note = {}, []
+
+# 1) context size from the last assistant usage in the transcript
+try:
+    p = d.get('transcript_path')
+    ctx = 0
+    if p and os.path.exists(p):
+        with open(p, 'rb') as fh:
+            fh.seek(max(0, os.path.getsize(p) - 400_000))
+            for line in fh.read().decode('utf-8', 'replace').splitlines():
+                if '"usage"' not in line:
+                    continue
+                try:
+                    u = (json.loads(line).get('message') or {}).get('usage') or {}
+                except ValueError:
+                    continue
+                c = u.get('input_tokens', 0) + u.get('cache_creation_input_tokens', 0) + u.get('cache_read_input_tokens', 0)
+                if c:
+                    ctx = c
+    limit, every = int(os.environ.get('ROUTE_CTX_WARN', 250000)), int(os.environ.get('ROUTE_CTX_EVERY', 8))
+    if ctx > limit and (st['n'] - st.get('warned', -999)) >= every:
+        st['warned'] = st['n']
+        out['systemMessage'] = (f'Context is {ctx/1000:.0f}k tokens: every turn re-reads all of it (~{ctx*0.1/1000:.0f}k usage units). '
+                                'Finish or /compact at a natural break; /clear before an unrelated task.')
+except Exception:
+    pass
+
+# 2) routing hint, only for explicit big-read requests
+p = d.get('prompt', '').lower()
+big = re.search(r'по всему (проект|репо|код)|во всех файлах|все файлы|каждый файл|весь проект|все логи|большой лог|огромн\w* (файл|лог)|'
+                r'(?<!\w)(скриншот|screenshot)|разбер\w* лог|across the (repo|codebase)|all files|every file|whole (repo|codebase)|big log|huge (file|log)|ocr\b', p)
+if big:
+    hint = ('ROUTE HINT: this asks for a large read/scan. If it needs >3 files or big output, first delegate it: '
+            'python3 ~/.claude/skills/route/route.py qwen "<brief + output format>" --cwd <dir> (--image for screenshots, --private for sensitive files); spot-check the answer. '
+            'Never delegate core logic or design.')
+    out['hookSpecificOutput'] = {'hookEventName': 'UserPromptSubmit', 'additionalContext': hint}
+
+try:
+    json.dump(st, open(state, 'w'))
+except Exception:
+    pass
+if out:
+    print(json.dumps(out, ensure_ascii=False))

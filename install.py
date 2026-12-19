@@ -35,8 +35,8 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--qwen-port', type=int, default=18742)
     ap.add_argument('--fcc-port', type=int, default=8082)
-    ap.add_argument('--no-mcp', action='store_true', help='do not register the route MCP server')
-    ap.add_argument('--no-autocompact', action='store_true', help='do not set CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70')
+    ap.add_argument('--with-mcp', action='store_true', help='also register the route MCP server (off by default: see README)')
+    ap.add_argument('--autocompact', type=int, metavar='PCT', help='set CLAUDE_AUTOCOMPACT_PCT_OVERRIDE (percent of YOUR context window, see README)')
     a = ap.parse_args(); dry = a.dry_run
     say('[1/6] skill + hook files')
     for src, dst in ((HERE / 'skills/route', CLAUDE / 'skills/route'),):
@@ -60,11 +60,15 @@ def main():
     ups = hooks.setdefault('UserPromptSubmit', [])
     if not has_hook(ups, 'route_guard.py prompt'):
         ups.append({'hooks': [{'type': 'command', 'command': f'{guard} prompt', 'timeout': 5}]})
-    pre = hooks.setdefault('PreToolUse', [])
-    if not has_hook(pre, 'route_guard.py tool'):
-        pre.append({'matcher': 'Bash|Grep|Glob|Read', 'hooks': [{'type': 'command', 'command': f'{guard} tool', 'timeout': 5}]})
-    if not a.no_autocompact:
-        s.setdefault('env', {}).setdefault('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', '70')
+    # migration: older versions registered a blocking PreToolUse hook; blocks cost an extra turn, so remove it
+    pre = hooks.get('PreToolUse', [])
+    for g in pre:
+        g['hooks'] = [h for h in g.get('hooks', []) if 'route_guard.py' not in h.get('command', '')]
+    hooks['PreToolUse'] = [g for g in pre if g.get('hooks')]
+    if not hooks['PreToolUse']:
+        hooks.pop('PreToolUse')
+    if a.autocompact:
+        s.setdefault('env', {})['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'] = str(a.autocompact)
     backup(sp, dry)
     write(sp, json.dumps(s, indent=2, ensure_ascii=False), dry)
 
@@ -93,10 +97,10 @@ def main():
         if not (CONF / 'pi' / name).exists():
             write(CONF / 'pi' / name, body, dry)
 
-    say('[5/6] MCP server (native tool route_delegate)')
+    say('[5/6] MCP server (optional, native tool route_delegate)')
     mcp_dst = CLAUDE / 'mcp/route_mcp.py'
-    if a.no_mcp:
-        say('  skipped (--no-mcp)')
+    if not a.with_mcp:
+        say('  skipped (opt-in: --with-mcp)')
     else:
         say(f'  copy mcp/route_mcp.py -> {mcp_dst}')
         if not dry:
