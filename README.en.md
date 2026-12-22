@@ -1,13 +1,20 @@
 # claude-token-saver
 
-Cuts Claude Code subscription usage: heavy reading/searching goes to free models, noisy output and repeated reads are trimmed by hooks. Claude keeps all core logic and design. Unofficial; savings figures are estimates.
+Small set of measured token savers for Claude Code. Everything here passed an on/off A/B test on identical tasks; what did not save tokens was removed (numbers in `docs/benchmark-2026-12-21.md`, Russian). Unofficial; savings are in estimated usage units.
 
-**Honest summary (measured on real transcripts, see `scripts/cache-report.py`):** the cache already works (98.4% hit); ~75% of weekly usage is cache reads = context size x turns, so one 2000-turn session cost about two thirds of a week. The biggest levers are short sessions (`/clear`, `/compact`) and an earlier auto-compact; `route` itself saves only a few percent. We removed blocking hooks (each block costs a whole extra turn), made the MCP version opt-in (`--with-mcp`), and rejected AST/LSP MCPs (vendor claims, no independent measurement). Details in [README.md](README.md).
+Key finding: every turn re-reads the whole chat, so cost ~ context size x turns. The biggest lever is not carrying a long chat into an unrelated task.
 
-**Parts:** `route` skill (`skills/route`, offloads read/search/OCR to local Qwen4 or Nvidia NIM via Free Claude Code, with automatic failover and a savings counter) + `route_guard` hook (`hooks/route_guard.py`, non-blocking: warns the user when context exceeds 250k tokens, hints `route` on explicit big-read prompts), `cache-report` (`scripts/cache-report.py`). Third-party hooks, installed with their own installers: [RTK](https://github.com/rtk-ai/rtk) (command-output compression), [read-once](https://github.com/Bande-a-Bonnot/Boucle-framework/tree/main/tools/read-once) (blocks re-reading unchanged files), built-in auto-compact (optional threshold, formula in the README), optional [caveman](https://github.com/JuliusBrussee/caveman).
+| Part | What it does | Why |
+|---|---|---|
+| `hooks/prompt_gate.py` | When the chat is already >=50k tokens and your new message is an unrelated task, it stops the message (0 model tokens) and suggests `/clear`; prefix `!!` to send anyway. A local Qwen classifies "new task or not" (95-98% right on 42 labelled examples). | The old chat costs ~0.1 x context on every model call (~20k units per call at 200k). Silent if Qwen is not running. |
+| `hooks/context_warn.py` | Shows YOU a warning when context > 250k (never blocks, no model tokens). | Reminds you to `/compact` or `/clear`. |
+| `templates/CLAUDE.snippet.md` | Rules: batch tool calls, no re-read after edit, targeted search, no dependency for a few lines, strict project-memory gate. | Fewer wasted turns; ~0 fixed cost. |
+| caveman style (optional) | Short answers. | -32% units on explanatory answers, same quality. |
+| `install.py --autocompact PCT` (optional) | Earlier auto-compact. | Keeps chats from ballooning; not separately measured. |
+| `scripts/download-qwen.sh`, `start-qwen.sh` | Local Qwen4-35B-A3B (3-bit, NVIDIA GPU, 12 GB VRAM). | Answers the gate hook. |
+| `scripts/context-audit.py`, `scripts/cache-report.py` | Read-only: unused skills/plugins/MCPs in context; per-session cache hits and usage. | Measure instead of believe. |
+| `bench/` | A/B runner with isolated configs, follow-up vs merged-message chains, classifier eval. | Test new ideas on numbers. Run `python3 bench/bench.py clean` afterwards (it copies your login into `bench/cfg`). |
 
-**Install:** Claude Code -> [pi](https://pi.dev) (`curl -fsSL https://pi.dev/install.sh | sh`) -> [Free Claude Code](https://github.com/Alishahryar1/free-claude-code) with an Nvidia key from <https://build.nvidia.com/settings/api-keys> -> `python3 install.py` -> RTK / read-once per their READMEs. Optional local model: `scripts/download-qwen.sh` (ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF @ `5ad37d06`, IQ3_XXS, llama.cpp b13146, ~57 GB, 12 GB VRAM) and set `qwen_start_cmd` in `~/.config/route/config.json`. Full steps (Russian): [README.md](README.md).
+Removed after measurement: the `route` skill and its workers (called 3/3 after redesign but -11%..+22%, 1 wrong answer in 6, +30-100 s), RTK (+42% on noisy commands), read-once (-31% on identical re-reads but +24% in the read-edit-read loop; even an empty Read hook costs the same), the "edit the old message instead of following up" hint (~0), gpt/Nvidia NIM workers, the MCP version.
 
-**Extras:** `mcp/route_mcp.py` (the same `route` as an MCP tool `route_delegate`; opt-in via `install.py --with-mcp`) (trim-2 proxy launcher was removed: independent research found aggressive compression can lower task success). MCP delegation idea from caveman (Apache-2.0), code written fresh.
-
-MIT licensed.
+Install: `git clone ... && cd claude-token-saver && python3 install.py --dry-run && python3 install.py --cleanup-legacy`, then restart Claude Code. Full steps, Qwen setup and hook modes: [README.md](README.md). MIT licensed.

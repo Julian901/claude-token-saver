@@ -47,7 +47,7 @@ def usage(days):
                 if not (isinstance(b, dict) and b.get('type') == 'tool_use'):
                     continue
                 n = b.get('name', '')
-                if n == 'Bash':  # skills that are run as scripts (e.g. route) are not invoked via the Skill tool
+                if n == 'Bash':  # skills that are run as scripts are not invoked via the Skill tool
                     for m in re.finditer(r'skills/([\w.-]+)/', (b.get('input') or {}).get('command', '')):
                         skills[m.group(1)] += 1
                 elif n == 'Skill':

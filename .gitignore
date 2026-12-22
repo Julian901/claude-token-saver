@@ -2,3 +2,8 @@ __pycache__/
 *.pyc
 *.bak-token-saver
 .env
+bench/cfg/
+bench/run/
+bench/fx_src/
+bench/results.jsonl
+bench/chain.jsonl

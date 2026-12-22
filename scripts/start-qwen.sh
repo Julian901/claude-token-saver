@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start llama-server with Qwen4-35B-A3B (IQ3_XXS) + vision. Used by route.py (qwen_start_cmd) or run by hand.
+# Start llama-server with Qwen4-35B-A3B (IQ3_XXS) + vision. Run by hand (hooks/prompt_gate.py talks to it on 127.0.0.1:18742).
 # Layout produced by scripts/download-qwen.sh. Override with env vars.
 set -euo pipefail
 QWEN_HOME="${QWEN_HOME:-$HOME/qwen4}"

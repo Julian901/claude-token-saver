@@ -7,7 +7,7 @@ import argparse, datetime as dt, glob, json, os
 from pathlib import Path
 
 W_IN, W_CW, W_CR, W_OUT = 1.0, 1.25, 0.1, 5.0
-MARKS = ('ROUTE GUARD', 'read-once:')
+MARKS = ('prompt-gate:',)
 
 
 def sessions(since):

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""route_guard (UserPromptSubmit only; never blocks anything).
+"""context_warn (UserPromptSubmit only; never blocks anything).
  1. Context-size warning shown to the USER (systemMessage, costs no model tokens): in measured sessions ~75% of the
     weekly budget was cache reads, i.e. it scales with context size x turns, so /clear or /compact at a natural break
     is the biggest lever.
- 2. A one-line routing hint for the model, only when the prompt explicitly asks for a big read/scan.
 Tuning: ROUTE_CTX_WARN (tokens, default 250000), ROUTE_CTX_EVERY (prompts between warnings, default 8)."""
 import json, os, re, sys, tempfile
 
@@ -22,7 +21,7 @@ try:
 except Exception:
     st = {'n': 0}
 st['n'] = st.get('n', 0) + 1
-out, ctx_note = {}, []
+out = {}
 
 # 1) context size from the last assistant usage in the transcript
 try:
@@ -48,16 +47,6 @@ try:
                                 'Finish or /compact at a natural break; /clear before an unrelated task.')
 except Exception:
     pass
-
-# 2) routing hint, only for explicit big-read requests
-p = d.get('prompt', '').lower()
-big = re.search(r'по всему (проект|репо|код)|во всех файлах|все файлы|каждый файл|весь проект|все логи|большой лог|огромн\w* (файл|лог)|'
-                r'(?<!\w)(скриншот|screenshot)|разбер\w* лог|across the (repo|codebase)|all files|every file|whole (repo|codebase)|big log|huge (file|log)|ocr\b', p)
-if big:
-    hint = ('ROUTE HINT: this asks for a large read/scan. If it needs >3 files or big output, first delegate it: '
-            'python3 ~/.claude/skills/route/route.py qwen "<brief + output format>" --cwd <dir> (--image for screenshots, --private for sensitive files); spot-check the answer. '
-            'Never delegate core logic or design.')
-    out['hookSpecificOutput'] = {'hookEventName': 'UserPromptSubmit', 'additionalContext': hint}
 
 try:
     json.dump(st, open(state, 'w'))
