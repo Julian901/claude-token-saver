@@ -24,14 +24,13 @@ CAVEMAN = ("CAVEMAN MODE (full) ON: terse fragments, no filler/pleasantries/reca
 
 COMP = {  # name -> (event, matcher, command)
     'caveman': ('UserPromptSubmit', None, f"echo '{CAVEMAN}'"),
-    'context_warn': ('UserPromptSubmit', None, f'python3 {REPO}/hooks/context_warn.py prompt'),
     'gate': ('UserPromptSubmit', None, f'python3 {REPO}/hooks/prompt_gate.py'),
     'dummy_read_hook': ('PreToolUse', 'Read', 'true'),  # a no-op hook: shows what merely having a hook costs
 }
 V = {  # variant -> hooks, claudemd (use templates/CLAUDE.snippet.md), env
-    'base': {}, 'claudemd': {'claudemd': True}, 'caveman': {'hooks': ['caveman']}, 'context_warn': {'hooks': ['context_warn']},
+    'base': {}, 'claudemd': {'claudemd': True}, 'caveman': {'hooks': ['caveman']},
     'dummy_read_hook': {'hooks': ['dummy_read_hook']},
-    'full': {'hooks': ['caveman', 'context_warn', 'gate'], 'claudemd': True, 'env': {'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE': '40'}},
+    'full': {'hooks': ['caveman', 'gate'], 'claudemd': True, 'env': {'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE': '40'}},
 }
 
 def build_cfg(name):
@@ -93,7 +92,7 @@ def run(variant, task, rep, model='sonnet'):
     return row
 
 GROUPS = {
- 'tax': [(v, 'T6', r) for v in ('base', 'claudemd', 'caveman', 'context_warn', 'full') for r in (1, 2)],      # fixed cost per turn of each piece
+ 'tax': [(v, 'T6', r) for v in ('base', 'claudemd', 'caveman', 'full') for r in (1, 2)],      # fixed cost per turn of each piece
  'caveman': [(v, 'T7', r) for v in ('base', 'caveman') for r in (1, 2, 3)],                                  # output-token saving
  'read_hook': [(v, 'T5a', r) for v in ('base', 'dummy_read_hook') for r in (1, 2, 3)],                       # what an (empty) Read hook costs
  'search': [(v, t, r) for v in ('base', 'full') for t in ('T1', 'T2') for r in (1, 2, 3)],

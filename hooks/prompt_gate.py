@@ -4,14 +4,13 @@ continues the current one. Fail-open: any error/timeout/server down = allow.
 Measured 2026-12-21: editing the previous message instead of sending a follow-up saves ~0, so FOLLOWUP is not flagged;
 a long context is what costs (~0.1 x context per model call), so NEW is flagged only when context >= PROMPT_GATE_MIN_CTX tokens
 (default 50000, real usage taken from the transcript).  `block` costs 0 model tokens; start the prompt with `!!` to send anyway.
-Qwen is started in the background (not blocking) when context reaches PROMPT_GATE_WARM_CTX (default 35000) and stopped by a watchdog
-after PROMPT_GATE_QWEN_IDLE seconds (default 900) without such prompts. Start command: env PROMPT_GATE_QWEN_CMD or the file
-~/.claude/cache/prompt_gate.qwen_cmd (default ~/qwen4/start-qwen.sh).
-
-Mode (env PROMPT_GATE_MODE or ~/.claude/cache/prompt_gate.mode): block (default) | warn | off
-Log: ~/.claude/cache/prompt_gate.jsonl  (review it to tune; blocked text is saved there too)
+Qwen is started on demand by this hook (about 6 s) only for prompts that need a verdict (context >= PROMPT_GATE_MIN_CTX and a
+prompt of >= 20 chars) and stopped right after the verdict, so no VRAM is held between prompts. If it is not up within
+PROMPT_GATE_START_WAIT seconds (default 25) the prompt passes unchecked. If you started Qwen yourself it is left running; set
+PROMPT_GATE_KEEP=1 to never stop it. Start command: env PROMPT_GATE_QWEN_CMD or the file ~/.claude/cache/prompt_gate.qwen_cmd
+(default ~/qwen4/start-qwen.sh).
 """
-import json, os, signal, subprocess, sys, time, urllib.request
+import http.client, json, os, signal, subprocess, sys, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -76,6 +75,16 @@ def read_transcript(path):
     return users, last_asst, ctx_tok or size // 4
 
 
+def _http(method, path, body=None, timeout=8):
+    c = http.client.HTTPConnection('127.0.0.1', int(URL.rsplit(':', 1)[1]), timeout=timeout)
+    try:
+        c.request(method, path, body=body, headers={'Content-Type': 'application/json'} if body else {})
+        r = c.getresponse()
+        return r.status, r.read()
+    finally:
+        c.close()  # client closes first: otherwise the server's port sits in TIME_WAIT ~60 s and a quick restart of Qwen fails
+
+
 def ask(prompt_txt):
     body = {
         'model': 'qwen4-local',
@@ -83,10 +92,8 @@ def ask(prompt_txt):
         'max_tokens': 8, 'temperature': 0,
         'chat_template_kwargs': {'enable_thinking': False, 'reasoning_effort': 'off'},
     }
-    req = urllib.request.Request(URL + '/v1/chat/completions', json.dumps(body).encode(),
-                                 {'Content-Type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-        out = json.load(r)['choices'][0]['message'].get('content') or ''
+    st, raw = _http('POST', '/v1/chat/completions', json.dumps(body).encode(), timeout=TIMEOUT)
+    out = json.loads(raw)['choices'][0]['message'].get('content') or ''
     out = out.strip().upper()
     for k in ('FOLLOWUP', 'NEW', 'CONTINUE'):
         if k in out:
@@ -96,8 +103,7 @@ def ask(prompt_txt):
 
 def qwen_up():
     try:
-        urllib.request.urlopen(URL + '/health', timeout=0.7).read()
-        return True
+        return _http('GET', '/health', timeout=0.7)[0] == 200
     except Exception:
         return False
 
@@ -116,40 +122,41 @@ def qwen_cmd():
 
 
 def start_qwen():
-    """Start the local Qwen in the background (detached) and a watchdog that stops it after QWEN_IDLE seconds of no use."""
+    """Start the local Qwen detached; returns the Popen (or None if there is no start command)."""
     cmd = qwen_cmd()
     if not cmd:
-        return
-    pidf = CACHE / 'qwen.pid'
-    try:
-        os.kill(int(pidf.read_text()), 0)
-        return  # already starting or running
-    except Exception:
-        pass
+        return None
     CACHE.mkdir(parents=True, exist_ok=True)
     log = open(CACHE / 'qwen-server.log', 'w')
     p = subprocess.Popen(['bash', '-c', 'exec ' + cmd], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
-    pidf.write_text(str(p.pid))
-    subprocess.Popen([sys.executable, __file__, '--watch', str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     stdin=subprocess.DEVNULL, start_new_session=True)
+    return p
 
 
-def watch(pid):
-    """Stop Qwen (frees VRAM) once no prompt has needed it for QWEN_IDLE seconds."""
-    pid, idle = int(pid), int(os.environ.get('PROMPT_GATE_QWEN_IDLE', 900))
-    while True:
-        time.sleep(15)
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
-        try:
-            last = float((CACHE / 'qwen.last_used').read_text())
-        except Exception:
-            last = time.time()
-        if time.time() - last > idle:
-            os.kill(pid, signal.SIGTERM)
-            return
+def stop_qwen(proc):
+    try:
+        proc.terminate()  # launch.py / llama-server free the VRAM on SIGTERM
+    except ProcessLookupError:
+        pass
+
+
+def classify(ctx):
+    """Verdict from Qwen. Starts it if needed and stops it right after (unless it was already running or PROMPT_GATE_KEEP=1)."""
+    proc = None
+    if not qwen_up():
+        proc = start_qwen()
+        if proc is None:
+            return None
+        deadline = time.time() + int(os.environ.get('PROMPT_GATE_START_WAIT', 25))
+        while time.time() < deadline and proc.poll() is None and not qwen_up():
+            time.sleep(0.3)
+        if not qwen_up():  # did not come up (or the start command exited at once): give up, prompt passes unchecked
+            stop_qwen(proc)
+            return None
+    try:
+        return ask(ctx)
+    finally:
+        if proc and os.environ.get('PROMPT_GATE_KEEP') != '1':
+            stop_qwen(proc)
 
 
 def main():
@@ -167,21 +174,16 @@ def main():
     if len(users) < MIN_PRIOR:
         return
     prev = users[-1][0][:700]
-    if ctx_tok < int(os.environ.get('PROMPT_GATE_WARM_CTX', 35000)):
-        return  # small context: clearing would save little, no need for Qwen at all (it stays off, VRAM free)
-    CACHE.mkdir(parents=True, exist_ok=True)
-    (CACHE / 'qwen.last_used').write_text(str(time.time()))
-    if not qwen_up():
-        start_qwen()  # background start; this prompt passes unchecked (cold start ~35 s is too slow for a hook)
-        return
-    if ctx_tok < int(os.environ.get('PROMPT_GATE_MIN_CTX', 50000)):
-        return  # Qwen is warm for the next prompts; below MIN_CTX clearing saves little
+    if ctx_tok < int(os.environ.get('PROMPT_GATE_MIN_CTX', 50000)) or len(prompt) < 20:
+        return  # small context (clearing saves little) or a short reply ("ok", "да, делай"): no need to wake Qwen
     ctx = (f"PREVIOUS user message:\n{prev}\n\nAssistant's last reply (truncated):\n{last_asst[:400]}\n\n"
            f"NEW user message:\n{prompt[:700]}")
     t0 = time.time()
     try:
-        verdict = ask(ctx)
+        verdict = classify(ctx)
     except Exception:
+        return
+    if verdict is None:
         return
     ms = int((time.time() - t0) * 1000)
     approx_tok = ctx_tok
@@ -202,8 +204,6 @@ def main():
 
 
 if __name__ == '__main__':
-    if len(sys.argv) > 2 and sys.argv[1] == '--watch':
-        sys.exit(watch(sys.argv[2]))
     try:
         main()
     except Exception:

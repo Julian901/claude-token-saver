@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install claude-token-saver: two hooks (context_warn, prompt_gate), settings, CLAUDE.md rules.
+"""Install claude-token-saver: the prompt_gate hook, settings, CLAUDE.md rules.
 Idempotent. Backs up every file it changes (*.bak-token-saver). Use --dry-run to preview.
 --cleanup-legacy also removes what older versions installed (route skill, route_guard, RTK and read-once hooks)."""
 import argparse, json, shutil
@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parent
 CLAUDE = Path.home() / '.claude'
 MARK_A, MARK_B = '<!-- claude-token-saver:start -->', '<!-- claude-token-saver:end -->'
 LEGACY_CMD = ('route_guard.py', 'rtk hook', 'read-once/')
+OWN_OLD_CMD = ('context_warn.py',)  # an earlier hook of this project, removed after measurement
 
 
 def say(msg): print(msg)
@@ -30,14 +31,13 @@ def has_hook(groups, needle):
     return any(needle in h.get('command', '') for g in groups for h in g.get('hooks', []))
 
 
-def strip_legacy(hooks, env):
+def strip_legacy(hooks, env, needles):
     for event in list(hooks):
         for g in hooks[event]:
-            g['hooks'] = [h for h in g.get('hooks', []) if not any(k in h.get('command', '') for k in LEGACY_CMD)]
+            g['hooks'] = [h for h in g.get('hooks', []) if not any(k in h.get('command', '') for k in needles)]
         hooks[event] = [g for g in hooks[event] if g.get('hooks')]
         if not hooks[event]:
             hooks.pop(event)
-    env.pop('READ_ONCE_MODE', None)
 
 
 def main():
@@ -48,11 +48,14 @@ def main():
     a = ap.parse_args(); dry = a.dry_run
 
     say('[1/4] hook files -> ~/.claude/hooks')
-    for name in ('context_warn.py', 'prompt_gate.py'):
-        say(f'  copy hooks/{name}')
+    for src, name in ((HERE / 'hooks/prompt_gate.py', 'prompt_gate.py'), (HERE / 'scripts/start-qwen.sh', 'start-qwen.sh')):
+        say(f'  copy {src.relative_to(HERE)}')
         if not dry:
             (CLAUDE / 'hooks').mkdir(parents=True, exist_ok=True)
-            shutil.copy2(HERE / 'hooks' / name, CLAUDE / 'hooks' / name)
+            shutil.copy2(src, CLAUDE / 'hooks' / name)
+            (CLAUDE / 'hooks' / name).chmod(0o755)
+    if not dry and (CLAUDE / 'hooks/context_warn.py').exists():
+        (CLAUDE / 'hooks/context_warn.py').unlink()
 
     say('[2/4] ~/.claude/settings.json')
     sp = CLAUDE / 'settings.json'
@@ -61,11 +64,11 @@ def main():
     except FileNotFoundError:
         s = {}
     hooks, env = s.setdefault('hooks', {}), s.setdefault('env', {})
+    strip_legacy(hooks, env, OWN_OLD_CMD + (LEGACY_CMD if a.cleanup_legacy else ()))
     if a.cleanup_legacy:
-        strip_legacy(hooks, env)
+        env.pop('READ_ONCE_MODE', None)
     ups = hooks.setdefault('UserPromptSubmit', [])
-    for needle, cmd, timeout in (('context_warn.py', f'python3 {CLAUDE / "hooks/context_warn.py"} prompt', 5),
-                                 ('prompt_gate.py', f'python3 {CLAUDE / "hooks/prompt_gate.py"}', 15)):
+    for needle, cmd, timeout in (('prompt_gate.py', f'python3 {CLAUDE / "hooks/prompt_gate.py"}', 45),):
         if not has_hook(ups, needle):
             ups.append({'hooks': [{'type': 'command', 'command': cmd, 'timeout': timeout}]})
     if a.autocompact:
@@ -79,7 +82,7 @@ def main():
         write(mode, 'block\n', dry)
     qcmd = CLAUDE / 'cache/prompt_gate.qwen_cmd'  # how prompt_gate starts Qwen in the background
     if not qcmd.exists():
-        write(qcmd, f'{HERE / "scripts/start-qwen.sh"}\n', dry)
+        write(qcmd, f'{CLAUDE / "hooks/start-qwen.sh"}\n', dry)
 
     say('[3/4] ~/.claude/CLAUDE.md (rules between markers)')
     cp = CLAUDE / 'CLAUDE.md'
@@ -94,7 +97,7 @@ def main():
     write(cp, new, dry)
 
     say('[4/4] done. Restart Claude Code.')
-    say('      prompt_gate starts a local Qwen in the background when the chat reaches 35k tokens (run scripts/download-qwen.sh once first);')
+    say('      prompt_gate starts the local Qwen only when it needs a verdict (~5 s) and stops it right after (run scripts/download-qwen.sh once first);')
     say('      edit ~/.claude/cache/prompt_gate.qwen_cmd to use another start command. Without a working Qwen the hook lets every message through.')
     if a.cleanup_legacy:
         old_skill = CLAUDE / 'skills/route'
