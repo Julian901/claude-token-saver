@@ -18,3 +18,11 @@
   4. Stable: unlikely to change within weeks.
 - Never write: what was done, file lists, change logs, bug history, temporary state, anything the code already shows. When unsure, do not propose.
 - Replace or merge an outdated line instead of appending. Keep the project CLAUDE.md under ~60 lines; if over, propose removing lines first.
+
+## Tests - default is DO NOT ADD
+- Do not create new tests, test files, smoke/e2e or "it loads" checks unless the user asked for tests.
+- Verify a change by running the EXISTING test command for the touched module only, once. No full-suite runs, no re-run after green.
+- Exception: bug fix or non-trivial logic with no coverage -> at most ONE regression test that fails on the old code and passes on the new.
+- A test must be able to fail. Never: assert only "defined/truthy/no throw", mock the unit under test, copy the implementation into the test, snapshot own output.
+- UI/site: one look at the changed element, no crawl/screenshot series.
+- Unsure a test is worth it -> skip it, say so in one line.

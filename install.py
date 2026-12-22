@@ -48,7 +48,7 @@ def main():
     a = ap.parse_args(); dry = a.dry_run
 
     say('[1/4] hook files -> ~/.claude/hooks')
-    for src, name in ((HERE / 'hooks/prompt_gate.py', 'prompt_gate.py'), (HERE / 'scripts/start-qwen.sh', 'start-qwen.sh')):
+    for src, name in ((HERE / 'hooks/prompt_gate.py', 'prompt_gate.py'), (HERE / 'hooks/test_nudge.py', 'test_nudge.py'), (HERE / 'scripts/start-qwen.sh', 'start-qwen.sh')):
         say(f'  copy {src.relative_to(HERE)}')
         if not dry:
             (CLAUDE / 'hooks').mkdir(parents=True, exist_ok=True)
@@ -68,7 +68,8 @@ def main():
     if a.cleanup_legacy:
         env.pop('READ_ONCE_MODE', None)
     ups = hooks.setdefault('UserPromptSubmit', [])
-    for needle, cmd, timeout in (('prompt_gate.py', f'python3 {CLAUDE / "hooks/prompt_gate.py"}', 45),):
+    for needle, cmd, timeout in (('prompt_gate.py', f'python3 {CLAUDE / "hooks/prompt_gate.py"}', 45),
+                              ('test_nudge.py', f'python3 {CLAUDE / "hooks/test_nudge.py"}', 5)):
         if not has_hook(ups, needle):
             ups.append({'hooks': [{'type': 'command', 'command': cmd, 'timeout': timeout}]})
     if a.autocompact:
