@@ -77,6 +77,9 @@ def main():
     mode = CLAUDE / 'cache/prompt_gate.mode'
     if not mode.exists():
         write(mode, 'block\n', dry)
+    qcmd = CLAUDE / 'cache/prompt_gate.qwen_cmd'  # how prompt_gate starts Qwen in the background
+    if not qcmd.exists():
+        write(qcmd, f'{HERE / "scripts/start-qwen.sh"}\n', dry)
 
     say('[3/4] ~/.claude/CLAUDE.md (rules between markers)')
     cp = CLAUDE / 'CLAUDE.md'
@@ -91,7 +94,8 @@ def main():
     write(cp, new, dry)
 
     say('[4/4] done. Restart Claude Code.')
-    say('      prompt_gate needs a local Qwen on 127.0.0.1:18742 (scripts/download-qwen.sh, then scripts/start-qwen.sh); without it the hook stays silent.')
+    say('      prompt_gate starts a local Qwen in the background when the chat reaches 35k tokens (run scripts/download-qwen.sh once first);')
+    say('      edit ~/.claude/cache/prompt_gate.qwen_cmd to use another start command. Without a working Qwen the hook lets every message through.')
     if a.cleanup_legacy:
         old_skill = CLAUDE / 'skills/route'
         say(f'      legacy: hooks removed from settings.json; delete {old_skill}, ~/.config/route, ~/.claude/read-once by hand if present.')

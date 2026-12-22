@@ -6,7 +6,7 @@ Key finding: every turn re-reads the whole chat, so cost ~ context size x turns.
 
 | Part | What it does | Why |
 |---|---|---|
-| `hooks/prompt_gate.py` | When the chat is already >=50k tokens and your new message is an unrelated task, it stops the message (0 model tokens) and suggests `/clear`; prefix `!!` to send anyway. A local Qwen classifies "new task or not" (95-98% right on 42 labelled examples). | The old chat costs ~0.1 x context on every model call (~20k units per call at 200k). Silent if Qwen is not running. |
+| `hooks/prompt_gate.py` | When the chat is already >=50k tokens and your new message is an unrelated task, it stops the message (0 model tokens) and suggests `/clear`; prefix `!!` to send anyway. A local Qwen classifies "new task or not" (95-98% right on 42 labelled examples). | The old chat costs ~0.1 x context on every model call (~20k units per call at 200k). Qwen is started in the background by the hook itself (at 35k tokens of context) and stopped after 15 idle minutes to free VRAM; the message that triggers the start passes unchecked. |
 | `hooks/context_warn.py` | Shows YOU a warning when context > 250k (never blocks, no model tokens). | Reminds you to `/compact` or `/clear`. |
 | `templates/CLAUDE.snippet.md` | Rules: batch tool calls, no re-read after edit, targeted search, no dependency for a few lines, strict project-memory gate. | Fewer wasted turns; ~0 fixed cost. |
 | caveman style (optional) | Short answers. | -32% units on explanatory answers, same quality. |
