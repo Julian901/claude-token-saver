@@ -2,8 +2,9 @@
 """UserPromptSubmit hook: ask local Qwen whether the new prompt starts a NEW unrelated task (-> /clear) or
 continues the current one. Fail-open: any error/timeout/server down = allow.
 Measured 2026-12-21: editing the previous message instead of sending a follow-up saves ~0, so FOLLOWUP is not flagged;
-a long context is what costs (~0.1 x context per model call), so NEW is flagged only when context >= PROMPT_GATE_MIN_CTX tokens
-(default 50000, real usage taken from the transcript).  `block` costs 0 model tokens; start the prompt with `!!` to send anyway.
+a long chat is what costs (~0.1 x context per model call), so NEW is flagged only when the CHAT part of the context >= PROMPT_GATE_MIN_CTX
+tokens (default 50000). Chat = last call's context minus the first call of the session (system prompt + tools + CLAUDE.md, which /clear
+does not free); after /compact it is the compact_boundary postTokens, not the stale pre-compact usage.  `block` costs 0 model tokens; start the prompt with `!!` to send anyway.
 Qwen is started on demand by this hook (about 6 s) only for prompts that need a verdict (context >= PROMPT_GATE_MIN_CTX and a
 prompt of >= 20 chars) and stopped right after the verdict, so no VRAM is held between prompts. If it is not up within
 PROMPT_GATE_START_WAIT seconds (default 25) the prompt passes unchecked. If you started Qwen yourself it is left running; set
@@ -47,7 +48,7 @@ def text_of(content):
 
 def read_transcript(path):
     users, last_asst, size = [], '', 0
-    ctx_tok = 0
+    total = base = 0  # total = context of the last model call; base = first call of the session (system prompt + tools + CLAUDE.md)
     try:
         size = os.path.getsize(path)
         for line in open(path, encoding='utf-8'):
@@ -58,7 +59,14 @@ def read_transcript(path):
             if e.get('isSidechain') or e.get('isMeta'):
                 continue
             msg = e.get('message') or {}
-            if e.get('type') == 'user':
+            if e.get('type') == 'system' and e.get('subtype') == 'compact_boundary':
+                # after /compact the last assistant usage is STALE (pre-compact size) until the next model call:
+                # context is now base + the compacted messages (postTokens)
+                post = (e.get('compactMetadata') or {}).get('postTokens')
+                if post:
+                    total = base + post
+                continue
+            if e.get('type') == 'user' and not e.get('isCompactSummary'):
                 t = text_of(msg.get('content')).strip()
                 if t and not t.startswith(('<', '[Request interrupted')):
                     users.append((t, e.get('timestamp', '')))
@@ -66,13 +74,16 @@ def read_transcript(path):
                 u = msg.get('usage') or {}
                 c_ = u.get('input_tokens', 0) + u.get('cache_creation_input_tokens', 0) + u.get('cache_read_input_tokens', 0)
                 if c_:
-                    ctx_tok = c_
+                    total = c_
+                    base = base or c_
                 t = text_of(msg.get('content')).strip()
                 if t:
                     last_asst = t
     except Exception:
         pass
-    return users, last_asst, ctx_tok or size // 4
+    # what /clear actually frees is the chat part, not the fixed base (system prompt, tool schemas, CLAUDE.md)
+    chat = max(0, total - base) if base else size // 4
+    return users, last_asst, chat, base
 
 
 def _http(method, path, body=None, timeout=8):
@@ -167,7 +178,7 @@ def main():
     prompt = (data.get('prompt') or '').strip()
     if not prompt or prompt.startswith(('/', '!!')):
         return
-    users, last_asst, ctx_tok = read_transcript(data.get('transcript_path', ''))
+    users, last_asst, ctx_tok, base_tok = read_transcript(data.get('transcript_path', ''))
     # transcript may already contain the current prompt; drop it
     if users and users[-1][0] == prompt:
         users = users[:-1]
@@ -189,12 +200,12 @@ def main():
     approx_tok = ctx_tok
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / 'prompt_gate.jsonl', 'a', encoding='utf-8') as f:
-        f.write(json.dumps({'ts': time.time(), 'mode': m, 'verdict': verdict, 'ms': ms, 'ctx_tok': approx_tok,
+        f.write(json.dumps({'ts': time.time(), 'mode': m, 'verdict': verdict, 'ms': ms, 'ctx_tok': approx_tok, 'base_tok': base_tok,
                             'prev': prev[:200], 'new': prompt[:2000]}, ensure_ascii=False) + '\n')
     min_ctx = int(os.environ.get('PROMPT_GATE_MIN_CTX', 50000))
     if verdict != 'NEW' or approx_tok < min_ctx:
         return
-    tip = f'новая задача, а в контексте уже ~{approx_tok // 1000}k токенов (каждый ход перечитывает их) → лучше /clear или новый чат'
+    tip = f'новая задача, а в чате уже ~{approx_tok // 1000}k токенов (+~{base_tok // 1000}k базовых; каждый ход перечитывает их) → лучше /clear или новый чат'
     if m == 'block':
         print(json.dumps({'decision': 'block',
                           'reason': f'prompt-gate: {tip}. Текст сохранён в ~/.claude/cache/prompt_gate.jsonl. '
