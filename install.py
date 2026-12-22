@@ -48,7 +48,9 @@ def main():
     a = ap.parse_args(); dry = a.dry_run
 
     say('[1/4] hook files -> ~/.claude/hooks')
-    for src, name in ((HERE / 'hooks/prompt_gate.py', 'prompt_gate.py'), (HERE / 'hooks/test_nudge.py', 'test_nudge.py'), (HERE / 'scripts/start-qwen.sh', 'start-qwen.sh')):
+    for src, name in ((HERE / 'hooks/prompt_gate.py', 'prompt_gate.py'), (HERE / 'hooks/test_nudge.py', 'test_nudge.py'),
+                      (HERE / 'hooks/memory_nudge.py', 'memory_nudge.py'), (HERE / 'hooks/project_init.py', 'project_init.py'),
+                      (HERE / 'hooks/project_map.py', 'project_map.py'), (HERE / 'scripts/start-qwen.sh', 'start-qwen.sh')):
         say(f'  copy {src.relative_to(HERE)}')
         if not dry:
             (CLAUDE / 'hooks').mkdir(parents=True, exist_ok=True)
@@ -69,9 +71,13 @@ def main():
         env.pop('READ_ONCE_MODE', None)
     ups = hooks.setdefault('UserPromptSubmit', [])
     for needle, cmd, timeout in (('prompt_gate.py', f'python3 {CLAUDE / "hooks/prompt_gate.py"}', 45),
-                              ('test_nudge.py', f'python3 {CLAUDE / "hooks/test_nudge.py"}', 5)):
+                              ('test_nudge.py', f'python3 {CLAUDE / "hooks/test_nudge.py"}', 5),
+                              ('memory_nudge.py', f'python3 {CLAUDE / "hooks/memory_nudge.py"}', 5)):
         if not has_hook(ups, needle):
             ups.append({'hooks': [{'type': 'command', 'command': cmd, 'timeout': timeout}]})
+    ss = hooks.setdefault('SessionStart', [])  # creates/refreshes the project map; prints nothing, Qwen part runs detached
+    if not has_hook(ss, 'project_init.py'):
+        ss.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/project_init.py"}', 'timeout': 15}]})
     if a.autocompact:
         env['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'] = str(a.autocompact)
     if not env:

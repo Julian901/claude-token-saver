@@ -7,3 +7,5 @@ bench/run/
 bench/fx_src/
 bench/results.jsonl
 bench/chain.jsonl
+bench/fx_real/
+bench/results_map.jsonl
