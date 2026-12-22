@@ -9,14 +9,15 @@ Prompts without trigger words: the hook prints nothing and costs 0 tokens.
 Two nudges:
   VERIFY - user wants a check -> verify with the existing tests of the touched module only, no new test files/smoke/crawl.
   WRITE  - user explicitly asks for tests -> tests must be able to fail (no tautological asserts / self-mocks).
-Anti-spam: the nudge is re-sent at most once per RESEND_EVERY prompts of a session (it stays in the context anyway).
+Anti-spam: the nudge is re-sent at most once per RESEND_EVERY (25) prompts of a session. NOTE: injected text stays in the transcript for the rest of the
+session (cache-read price, ~30 tokens/turn); it is removed only by /clear. That is why the text is short and triggers are narrow.
 Off: TEST_NUDGE_MODE=off or file ~/.claude/cache/test_nudge.mode containing "off". Prompts starting with / or !! are skipped.
 """
 import json, os, re, sys
 from pathlib import Path
 
 CACHE = Path.home() / '.claude/cache'
-RESEND_EVERY = int(os.environ.get('TEST_NUDGE_RESEND_EVERY', 6))
+RESEND_EVERY = int(os.environ.get('TEST_NUDGE_RESEND_EVERY', 25))
 
 # user explicitly asks to create tests
 WRITE_RE = re.compile(
@@ -25,19 +26,15 @@ WRITE_RE = re.compile(
     r'|покрыт\w*\s+тест|test coverage', re.I)
 # user asks to check / test something
 VERIFY_RE = re.compile(
-    r'провер|протестир|тестир|убедись|убедит|прогони|смоук|smoke|e2e|'
-    r'\bтест|\btest(s|ing)?\b|make sure|verify|double[- ]check|sanity check|check (that|if|whether|it)\b|does it work',
-    re.I)
+    r'\bпровер(ь|ьте|им)\b|протестиру|убедись|убедитесь|прогони\s+тест|смоук|\bsmoke\b|\be2e\b|'
+    r'make sure|\bverify\b|double[- ]check|sanity check|check (that|if|whether)\b|does it work', re.I)
+# text inside quotes / backticks is a mention, not a request: drop it before matching
+QUOTED_RE = re.compile(r'`[^`]*`|"[^"\n]*"|«[^»\n]*»|“[^”\n]*”')
 
-VERIFY_TXT = (
-    'Test policy (user setting, token saving): verify with the EXISTING test command for the touched module only, once. '
-    'Do not create new test files, smoke/e2e checks, or screenshot/crawl series. '
-    'Exception: for a bug fix or new non-trivial logic without coverage, at most ONE regression test that fails on the old code. '
-    'If unsure a test is worth it, skip it and say so in one line.')
-WRITE_TXT = (
-    'Test policy: the user asked for tests. Every test must be able to fail: no asserts of only defined/truthy/no-throw, '
-    'no mocking the unit under test, no copying the implementation into the test, no snapshot of own output. '
-    'Prefer a few high-value tests (edge cases, regressions) over many.')
+VERIFY_TXT = ('Tests: run only the EXISTING tests of the touched module, once. No new test/smoke/e2e files, no UI crawl. '
+              'Bug fix or uncovered new logic: at most ONE regression test that fails on the old code. Unsure -> skip, say so.')
+WRITE_TXT = ('Tests asked: each must be able to fail (no defined/truthy/no-throw-only asserts, no mocking the unit under test, '
+             'no copied implementation, no snapshot of own output). Few high-value tests, not many.')
 
 
 def off():
@@ -56,7 +53,8 @@ def main():
     prompt = (data.get('prompt') or '').strip()
     if not prompt or prompt.startswith(('/', '!!')):
         return
-    kind = 'WRITE' if WRITE_RE.search(prompt) else 'VERIFY' if VERIFY_RE.search(prompt) else None
+    probe = QUOTED_RE.sub(' ', prompt)
+    kind = 'WRITE' if WRITE_RE.search(probe) else 'VERIFY' if VERIFY_RE.search(probe) else None
 
     # per-session prompt counter, to avoid re-sending the same nudge every turn
     sid = re.sub(r'[^\w-]', '', str(data.get('session_id') or 'nosession'))[:64]
