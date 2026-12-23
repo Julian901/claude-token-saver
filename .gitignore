@@ -9,3 +9,4 @@ bench/results.jsonl
 bench/chain.jsonl
 bench/fx_real/
 bench/results_map.jsonl
+bench/results_memory.jsonl

@@ -17,9 +17,7 @@ B, REPO, W = bench.B, bench.REPO, bench.W
 sys.path.insert(0, str(REPO / 'hooks'))
 import project_map  # noqa: E402
 
-bench.COMP['memory_nudge'] = ('UserPromptSubmit', None, f'python3 {REPO}/hooks/memory_nudge.py')
 bench.V['rule'] = {'claudemd': True}
-bench.V['rule_nudge'] = {'claudemd': True, 'hooks': ['memory_nudge'], 'env': {'MEMORY_NUDGE_EVERY': '2'}}
 RES = B / 'results_map.jsonl'
 CAP = float(os.environ.get('BENCH_CAP_USD', 8))
 spent = 0.0
@@ -79,8 +77,7 @@ def notes_of(text):
 
 
 def exp_notes(only=None):
-    plan = [('rule', 'POS', 1, 1), ('rule', 'POS', 1, 2), ('rule', 'NEG', 1, 1),
-            ('rule_nudge', 'POS', 2, 1), ('rule_nudge', 'POS', 2, 2), ('rule_nudge', 'NEG', 2, 1)]
+    plan = [('rule', 'POS', 1, 1), ('rule', 'POS', 1, 2), ('rule', 'NEG', 1, 1),]
     if only:  # e.g. rule:POS:1:1 rule:POS:1:2
         plan = [(a, b, int(c), int(d)) for a, b, c, d in (x.split(':') for x in only)]
     for variant, kind, nturns, rep in plan:

@@ -2,12 +2,12 @@
 """project_map: create / refresh the auto-generated map block in a project's CLAUDE.md. stdlib only, 0 Claude tokens.
 
   project_map.py ROOT            build or refresh the deterministic block (fast), then spawn --enrich in the background if Qwen can add text
-  project_map.py ROOT --enrich   ask the local Qwen for a one-sentence summary and short purposes; rewrite only the auto-map block
+  project_map.py ROOT --enrich   ask the local Qwen for a one-sentence summary; rewrite only the auto-map block
 
 The block lives between <!-- auto-map:start sig=... --> and <!-- auto-map:end --> and is the ONLY part this script ever touches.
 The rest of the file ("## Notes", one line per durable fact) is written by Claude itself under the memory-gate rule in the snippet.
 A CLAUDE.md that exists without the markers is user-owned and is never touched. Any error = silent exit.
-Qwen is optional: without it the map still has stack, commands, entry points, one-line purposes taken from docstrings/headings, big files.
+Qwen is optional: without it the map still has stack, commands, entry points, big files and the symbol index (file -> names).
 """
 import hashlib, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -28,6 +28,14 @@ STACK_KEYS = {'astro': 'Astro', 'react': 'React', 'vue': 'Vue', 'svelte': 'Svelt
 ENTRY_CANDIDATES = ['manifest.json', 'index.html', 'src/main.js', 'src/main.ts', 'src/index.js', 'src/index.ts', 'src/main.py', 'main.py', 'app.py', 'bot.py',
                     'server.js', 'index.js', 'background.js', 'content.js', 'popup.html', 'src/pages/index.astro', 'run.sh', 'install.py']
 MAX_ENTRIES, LARGE_LINES = 4000, 400
+CODE_EXT = SRC_EXT - {'.md'}
+SKIP_DIRS = {'backup', 'old', 'vendor'}
+MAX_FILES, MAX_SYMS, MAX_CHARS = 60, 12, 6000  # symbol index limits: files, names per file, characters of the whole list
+JS_EXT = ('.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.astro', '.vue', '.svelte')
+SYM_PY = r'^(?:async )?def ([A-Za-z]\w+)|^class (\w+)|^([A-Z][A-Z_]{4,}) *='
+SYM_SH = r'^(?:function )?(\w+) *\(\)'
+SYM_JS = (r'^(?:export )?(?:default )?(?:async )?function\*? (\w+)|^(?:export )?class (\w+)'
+          r'|^(?:export )?const (\w+) *= *(?:async )?(?:\(|function|\w+ *=>)|^(?:export )?const ([A-Z][A-Z_]{3,}) *=')
 
 
 def off():
@@ -87,9 +95,50 @@ def nlines(path):
         return 0
 
 
+def symbols(path):
+    """Top-level function / class / constant names of one source file (names only: no values, no line numbers)."""
+    ext = path.suffix.lower()
+    pat = SYM_JS if ext in JS_EXT else {'.py': SYM_PY, '.sh': SYM_SH}.get(ext)
+    if not pat:
+        return []
+    try:
+        text = path.read_text(encoding='utf-8', errors='ignore')[:600_000]
+    except OSError:
+        return []
+    return list(dict.fromkeys(next(g for g in m.groups() if g) for m in re.finditer(pat, text, re.M)))
+
+
+def sources(root, files):
+    out = []
+    for fp, _ in files:
+        p = Path(fp)
+        rel = p.relative_to(root)
+        try:
+            if (p.suffix.lower() in CODE_EXT and p.name not in SKIP_NAMES and not p.name.endswith(('.min.js', '.min.css'))
+                    and not SKIP_DIRS & set(rel.parts[:-1]) and p.stat().st_size > 0):
+                out.append((p.stat().st_size, rel.as_posix(), p))
+        except OSError:
+            pass
+    return [(rel, p) for _, rel, p in sorted(out, key=lambda t: (-t[0], t[1]))[:MAX_FILES]]
+
+
+def index(root, files):
+    """One line per source file, largest first: its names, or its one-line purpose when it has none."""
+    lines, size = [], 0
+    for rel, p in sources(root, files):
+        s = symbols(p)
+        body = ', '.join(s[:MAX_SYMS]) + (' …' if len(s) > MAX_SYMS else '') if s else first_line(p)
+        ln = f'- {rel}' + (f': {body}' if body else '')
+        if size + len(ln) > MAX_CHARS:
+            break
+        lines.append(ln)
+        size += len(ln)
+    return lines
+
+
 def facts(root):
     root = Path(root)
-    F = {'name': root.name, 'stack': [], 'cmds': [], 'entry': [], 'items': [], 'large': [], 'readme': '', 'desc': ''}
+    F = {'name': root.name, 'stack': [], 'cmds': [], 'entry': [], 'items': [], 'symbols': [], 'large': [], 'readme': '', 'desc': ''}
     stack = []
     pj = root / 'package.json'
     if pj.is_file():
@@ -175,6 +224,7 @@ def facts(root):
             items.append({'name': e, 'kind': 'file', 'size': p.stat().st_size, 'purpose': first_line(p), 'fallback': ''})
     items.sort(key=lambda i: (-i['size']))
     F['items'] = items[:14]
+    F['symbols'] = index(root, files)
     big = []
     for fp, _ in files:
         pth = Path(fp)
@@ -191,7 +241,7 @@ def facts(root):
 
 
 def signature(F):
-    core = {'stack': F['stack'], 'cmds': F['cmds'], 'entry': F['entry'], 'items': [i['name'] for i in F['items']], 'large': [l.split(' (')[0] for l in F['large']]}
+    core = {'stack': F['stack'], 'cmds': F['cmds'], 'entry': F['entry'], 'symbols': F['symbols'], 'large': [l.split(' (')[0] for l in F['large']]}
     return hashlib.sha1(json.dumps(core, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:8]
 
 
@@ -199,7 +249,7 @@ def one_line(s, n=110):
     return re.sub(r'\s+', ' ', s or '').strip()[:n]
 
 
-def render(F, summary, purposes, sig):
+def render(F, summary, sig):
     L = [f'<!-- auto-map:start sig={sig} -->', '## Project map (auto-generated; do not edit this block, put facts under Notes)']
     if summary:
         L.append('Summary: ' + one_line(summary, 220))
@@ -209,28 +259,22 @@ def render(F, summary, purposes, sig):
         L.append('Run: ' + ' | '.join(f'`{c}`' for c in F['cmds']))
     if F['entry']:
         L.append('Entry: ' + ', '.join(F['entry']))
-    if F['items']:
-        L.append('Files:')
-        for i in F['items']:
-            pur = i['purpose'] or purposes.get(i['name']) or i['fallback']
-            L.append(f"- {i['name']}" + (f' - {one_line(pur, 90)}' if pur else ''))
     if F['large']:
         L.append('Big files (grep -n, then Read offset/limit; do not Read whole): ' + ', '.join(F['large']))
+    if F['symbols']:
+        L.append('Symbols (file: main names; use grep -n to find the line):')
+        L += F['symbols']
     L.append(END)
     return '\n'.join(L)
 
 
 def parse_block(text):
-    """-> (summary, {name: purpose}, sig) from an existing block, or None."""
+    """-> (summary, sig) from an existing block, or None."""
     m = START_RE.search(text)
     if not m or END not in text[m.end():]:
         return None
-    body = text[m.end():text.index(END, m.end())]
-    summ = re.search(r'^Summary: (.+)$', body, re.M)
-    pur = {}
-    for mm in re.finditer(r'^- (.+?) - (.+)$', body, re.M):
-        pur[mm.group(1)] = mm.group(2)
-    return (summ.group(1) if summ else ''), pur, m.group(1)
+    summ = re.search(r'^Summary: (.+)$', text[m.end():text.index(END, m.end())], re.M)
+    return (summ.group(1) if summ else ''), m.group(1)
 
 
 def atomic_write(path, text):
@@ -238,10 +282,6 @@ def atomic_write(path, text):
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
         f.write(text)
     os.replace(tmp, path)
-
-
-def needs(F, summary, purposes):
-    return [i['name'] for i in F['items'] if not i['purpose'] and not purposes.get(i['name'])][:10]
 
 
 def spawn_enrich(root):
@@ -263,14 +303,14 @@ def build(root):
         pb = parse_block(old)
         if pb is None:
             return False  # user-owned file: never touch
-        summary, purposes, osig = pb
+        summary, osig = pb
         if osig == sig:
-            return bool(needs(F, summary, purposes)) or not summary
-        block = render(F, summary, purposes, sig)
+            return not summary
+        block = render(F, summary, sig)
         new = old[:START_RE.search(old).start()] + block + old[old.index(END, START_RE.search(old).end()) + len(END):]
         atomic_write(cm, new)
-        return bool(needs(F, summary, purposes)) or not summary
-    block = render(F, '', {}, sig)
+        return not summary
+    block = render(F, '', sig)
     body = f"# {F['name']}\n\n{block}\n\n## Notes\n(durable facts only, one line each; written by Claude under the memory gate)\n"
     try:
         fd = os.open(cm, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -282,11 +322,9 @@ def build(root):
 
 
 # ---------- Qwen enrichment (optional) ----------
-SYS = """You write a short project map for an AI coding assistant, from the facts given.
-Reply with EXACTLY these lines and nothing else:
+SYS = """You describe a project for an AI coding assistant, from the facts given.
+Reply with EXACTLY this line and nothing else:
 SUMMARY: <one sentence, max 25 words: what the project is and does>
-then one line per name listed under NEEDS, in the form
-<name>: <purpose, max 10 words>
 Write in the language of the README (English if there is none). Do not invent features that are not in the facts."""
 
 
@@ -299,11 +337,10 @@ def enrich(root):
     pb = parse_block(old)
     if pb is None:
         return
-    summary, purposes, sig = pb
-    F = facts(root)
-    need = needs(F, summary, purposes)
-    if summary and not need:
+    summary, sig = pb
+    if summary:
         return
+    F = facts(root)
     lock = CACHE / ('project_map.' + hashlib.sha1(str(root).encode()).hexdigest()[:10] + '.lock')
     try:
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -335,10 +372,6 @@ def enrich(root):
         if F['readme']:
             lines.append('README (start):\n' + F['readme'])
         lines.append('Items:\n' + '\n'.join(f"- {i['name']} ({i['fallback'] or str(i['size']) + ' bytes'})" + (f": {i['purpose']}" if i['purpose'] else '') for i in F['items']))
-        if need:
-            lines.append('NEEDS:\n' + '\n'.join(need))
-        else:
-            lines.append('NEEDS: (none)')
         body = {'model': 'qwen4-local', 'messages': [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': '\n'.join(lines)[:6000]}],
                 'max_tokens': 400, 'temperature': 0, 'chat_template_kwargs': {'enable_thinking': False, 'reasoning_effort': 'off'}}
         st, raw = pg._http('POST', '/v1/chat/completions', json.dumps(body).encode(), timeout=120)
@@ -349,24 +382,20 @@ def enrich(root):
         if proc and os.environ.get('PROMPT_GATE_KEEP') != '1':
             pg.stop_qwen(proc)
         lock.unlink(missing_ok=True)
-    new_sum, new_pur = summary, dict(purposes)
+    new_sum = ''
     for ln in out.splitlines():
         ln = ln.strip().lstrip('-* ').replace('**', '')
-        if ln.upper().startswith('SUMMARY:') and not summary:
-            s = ln.split(':', 1)[1].strip()
-            if 8 <= len(s) <= 300:
-                new_sum = s
-        else:
-            m = re.match(r'(.+?):\s+(.{3,120})$', ln)
-            if m and m.group(1).strip() in need:
-                new_pur[m.group(1).strip()] = m.group(2).strip()
-    if new_sum == summary and new_pur == purposes:
+        if ln.upper().startswith('SUMMARY:'):
+            x = ln.split(':', 1)[1].strip()
+            if 8 <= len(x) <= 300:
+                new_sum = x
+    if not new_sum:
         return
     cur = cm.read_text(encoding='utf-8', errors='ignore')  # re-read: Claude may have edited Notes meanwhile
     m = START_RE.search(cur)
     if not m or END not in cur[m.end():] or m.group(1) != sig:
         return
-    block = render(F, new_sum, new_pur, sig)
+    block = render(F, new_sum, sig)
     atomic_write(cm, cur[:m.start()] + block + cur[cur.index(END, m.end()) + len(END):])
 
 

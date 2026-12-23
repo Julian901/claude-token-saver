@@ -30,8 +30,8 @@ Unofficial project, not affiliated with Anthropic. Savings are in estimated usag
 | `hooks/prompt_gate.py` | Chat is 50k+ tokens and the new message is an unrelated task: stops it (0 model tokens) and suggests `/clear`. Prefix `!!` to send anyway. A local Qwen decides (95–98% right on 42 examples) and runs only for the check. |
 | `templates/CLAUDE.snippet.md` | Rules: batch tool calls, no re-read after edit, targeted search, no tests unless asked, strict project-memory gate. |
 | `hooks/test_nudge.py` | Short reminder about tests when your message says "verify", "make sure" and the like. Effect not proven yet. |
-| `hooks/project_init.py`, `project_map.py` | Keeps a project map in the project's `CLAUDE.md`: −24% search cost on a ~130-file site, no difference on 5 files. |
-| `hooks/memory_nudge.py` | Every 10th message asks Claude to save a fact worth remembering. |
+| `hooks/project_init.py`, `project_map.py` | Keeps a project map (files and their function/class names) in the project's `CLAUDE.md`: −23% projected cost of finding a place in unfamiliar code ([measurement](docs/benchmark-memory.md)). |
+| Auto memory off, Notes only | The installer sets `autoMemoryEnabled: false` (~900 tokens less on every call); durable facts go to `## Notes` in the project `CLAUDE.md`. Keep it with `--keep-auto-memory`. |
 | caveman style (optional) | Short answers ([caveman](https://github.com/JuliusBrussee/caveman)): −32% units on explanatory answers, same quality. |
 | `scripts/context-audit.py`, `cache-report.py` | Read-only: unused skills / plugins / MCPs, cache hits and usage per session. |
 | `bench/` | A/B runner to check any new idea on numbers. |

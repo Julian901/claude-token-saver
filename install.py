@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 CLAUDE = Path.home() / '.claude'
 MARK_A, MARK_B = '<!-- claude-token-saver:start -->', '<!-- claude-token-saver:end -->'
 LEGACY_CMD = ('route_guard.py', 'rtk hook', 'read-once/')
-OWN_OLD_CMD = ('context_warn.py',)  # an earlier hook of this project, removed after measurement
+OWN_OLD_CMD = ('context_warn.py', 'memory_nudge.py')  # earlier hooks of this project, removed after measurement
 
 
 def say(msg): print(msg)
@@ -45,11 +45,12 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--autocompact', type=int, metavar='PCT', help='set CLAUDE_AUTOCOMPACT_PCT_OVERRIDE (percent of YOUR context window, see README)')
     ap.add_argument('--cleanup-legacy', action='store_true', help='remove the route skill, route_guard, RTK and read-once hooks of older versions')
+    ap.add_argument('--keep-auto-memory', action='store_true', help='leave Claude Code auto memory on')
     a = ap.parse_args(); dry = a.dry_run
 
     say('[1/4] hook files -> ~/.claude/hooks')
     for src, name in ((HERE / 'hooks/prompt_gate.py', 'prompt_gate.py'), (HERE / 'hooks/test_nudge.py', 'test_nudge.py'),
-                      (HERE / 'hooks/memory_nudge.py', 'memory_nudge.py'), (HERE / 'hooks/project_init.py', 'project_init.py'),
+                      (HERE / 'hooks/project_init.py', 'project_init.py'),
                       (HERE / 'hooks/project_map.py', 'project_map.py'), (HERE / 'hooks/ctx_profile.py', 'ctx_profile.py'),
                       (HERE / 'scripts/start-qwen.sh', 'start-qwen.sh')):
         say(f'  copy {src.relative_to(HERE)}')
@@ -57,8 +58,9 @@ def main():
             (CLAUDE / 'hooks').mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, CLAUDE / 'hooks' / name)
             (CLAUDE / 'hooks' / name).chmod(0o755)
-    if not dry and (CLAUDE / 'hooks/context_warn.py').exists():
-        (CLAUDE / 'hooks/context_warn.py').unlink()
+    for name in OWN_OLD_CMD:
+        if not dry and (CLAUDE / 'hooks' / name).exists():
+            (CLAUDE / 'hooks' / name).unlink()
 
     say('[2/4] ~/.claude/settings.json')
     sp = CLAUDE / 'settings.json'
@@ -72,8 +74,7 @@ def main():
         env.pop('READ_ONCE_MODE', None)
     ups = hooks.setdefault('UserPromptSubmit', [])
     for needle, cmd, timeout in (('prompt_gate.py', f'python3 {CLAUDE / "hooks/prompt_gate.py"}', 45),
-                              ('test_nudge.py', f'python3 {CLAUDE / "hooks/test_nudge.py"}', 5),
-                              ('memory_nudge.py', f'python3 {CLAUDE / "hooks/memory_nudge.py"}', 5)):
+                              ('test_nudge.py', f'python3 {CLAUDE / "hooks/test_nudge.py"}', 5)):
         if not has_hook(ups, needle):
             ups.append({'hooks': [{'type': 'command', 'command': cmd, 'timeout': timeout}]})
     ss = hooks.setdefault('SessionStart', [])  # creates/refreshes the project map; prints nothing, Qwen part runs detached
@@ -86,6 +87,13 @@ def main():
         env['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'] = str(a.autocompact)
     if not env:
         s.pop('env')
+    if not a.keep_auto_memory:  # ~900 tokens on every call; Notes in the project CLAUDE.md replace it
+        s['autoMemoryEnabled'] = False
+        old = sorted(CLAUDE.glob('projects/*/memory/MEMORY.md'))
+        if old:
+            say(f'  auto memory off. {len(old)} old memory folder(s) are no longer loaded (files stay); move what you still need to Notes:')
+            for f in old:
+                say(f'    {f.parent}')
     backup(sp, dry)
     write(sp, json.dumps(s, indent=2, ensure_ascii=False), dry)
     mode = CLAUDE / 'cache/prompt_gate.mode'
