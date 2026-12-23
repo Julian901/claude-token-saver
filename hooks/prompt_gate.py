@@ -5,11 +5,17 @@ Measured 2026-12-21: editing the previous message instead of sending a follow-up
 a long chat is what costs (~0.1 x context per model call), so NEW is flagged only when the CHAT part of the context >= PROMPT_GATE_MIN_CTX
 tokens (default 50000). Chat = last call's context minus the first call of the session (system prompt + tools + CLAUDE.md, which /clear
 does not free); after /compact it is the compact_boundary postTokens, not the stale pre-compact usage.  `block` costs 0 model tokens; start the prompt with `!!` to send anyway.
-Qwen is started on demand by this hook (about 6 s) only for prompts that need a verdict (context >= PROMPT_GATE_MIN_CTX and a
-prompt of >= 20 chars) and stopped right after the verdict, so no VRAM is held between prompts. If it is not up within
-PROMPT_GATE_START_WAIT seconds (default 25) the prompt passes unchecked. If you started Qwen yourself it is left running; set
-PROMPT_GATE_KEEP=1 to never stop it. Start command: env PROMPT_GATE_QWEN_CMD or the file ~/.claude/cache/prompt_gate.qwen_cmd
-(default ~/qwen4/start-qwen.sh).
+Qwen is only needed for prompts with context >= PROMPT_GATE_MIN_CTX and >= 20 chars. Loading a 50+ GB model can take 25-30 s
+when the page cache is cold, so it is WARMED UP instead of started on demand:
+  * `prompt_gate.py --warm` is the Stop hook: when the chat is >= PROMPT_GATE_WARM_CTX tokens (default 40000) it starts Qwen detached
+    (no waiting), so it is up by the time you type the next prompt;
+  * a detached watcher (`--watch PID`) stops Qwen after PROMPT_GATE_IDLE seconds (default 600) without a prompt/Stop;
+  * if Qwen is still not up after PROMPT_GATE_START_WAIT seconds (default 25) the prompt passes unchecked and Qwen is NOT killed:
+    it keeps loading, so the next prompt gets a verdict.
+A Qwen you started yourself is never touched. Everything is logged to ~/.claude/cache/prompt_gate.jsonl as {"event": ...}
+(warm_start, warm_stop, timeout, start_failed); verdict lines have no "event" key. Server log: ~/.claude/cache/qwen-server.log
+(appended, trimmed at 2 MB). Start command: env PROMPT_GATE_QWEN_CMD or ~/.claude/cache/prompt_gate.qwen_cmd (default ~/qwen4/start-qwen.sh);
+the hook starts it light (CTX=16384, NO_MMPROJ=1: text only), start-qwen.sh run by hand keeps the full setup.
 """
 import http.client, json, os, signal, subprocess, sys, time
 from pathlib import Path
@@ -132,15 +138,39 @@ def qwen_cmd():
     return c
 
 
+STATE = CACHE / 'qwen_warm.json'  # {"pid", "started", "last_used"}: Qwen started by this hook
+IDLE = int(os.environ.get('PROMPT_GATE_IDLE', 600))
+
+
+def log_event(event, **kw):
+    try:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        with open(CACHE / 'prompt_gate.jsonl', 'a', encoding='utf-8') as f:
+            f.write(json.dumps({'ts': time.time(), 'event': event, **kw}, ensure_ascii=False) + '\n')
+    except Exception:
+        pass
+
+
 def start_qwen():
-    """Start the local Qwen detached; returns the Popen (or None if there is no start command)."""
+    """Start the local Qwen detached (light profile: small context, no vision); returns the Popen (or None if there is no start command)."""
     cmd = qwen_cmd()
     if not cmd:
         return None
     CACHE.mkdir(parents=True, exist_ok=True)
-    log = open(CACHE / 'qwen-server.log', 'w')
-    p = subprocess.Popen(['bash', '-c', 'exec ' + cmd], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
-    return p
+    lp = CACHE / 'qwen-server.log'
+    try:
+        if lp.stat().st_size > 2_000_000:
+            lp.replace(CACHE / 'qwen-server.log.1')
+    except OSError:
+        pass
+    log = open(lp, 'a')
+    log.write(f'\n=== start {time.strftime("%Y-%m-%d %H:%M:%S")} ===\n')
+    log.flush()
+    env = dict(os.environ)
+    env.setdefault('CTX', '16384')
+    env.setdefault('NO_MMPROJ', '1')
+    return subprocess.Popen(['bash', '-c', 'exec ' + cmd], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                            start_new_session=True, env=env)
 
 
 def stop_qwen(proc):
@@ -150,24 +180,108 @@ def stop_qwen(proc):
         pass
 
 
-def classify(ctx):
-    """Verdict from Qwen. Starts it if needed and stops it right after (unless it was already running or PROMPT_GATE_KEEP=1)."""
-    proc = None
-    if not qwen_up():
-        proc = start_qwen()
-        if proc is None:
-            return None
-        deadline = time.time() + int(os.environ.get('PROMPT_GATE_START_WAIT', 25))
-        while time.time() < deadline and proc.poll() is None and not qwen_up():
-            time.sleep(0.3)
-        if not qwen_up():  # did not come up (or the start command exited at once): give up, prompt passes unchecked
-            stop_qwen(proc)
-            return None
+def pid_alive(pid):
     try:
-        return ask(ctx)
-    finally:
-        if proc and os.environ.get('PROMPT_GATE_KEEP') != '1':
-            stop_qwen(proc)
+        os.kill(pid, 0)
+        return True
+    except (OSError, TypeError):
+        return False
+
+
+def read_state():
+    try:
+        st = json.loads(STATE.read_text())
+        return st if pid_alive(st.get('pid')) else None
+    except Exception:
+        return None
+
+
+def touch_state(pid=None):
+    st = read_state()
+    if st and (pid is None or st['pid'] == pid):
+        st['last_used'] = time.time()
+        STATE.write_text(json.dumps(st))
+
+
+def register(proc):
+    """Remember a Qwen we started and spawn the detached idle watcher that will stop it."""
+    now = time.time()
+    STATE.write_text(json.dumps({'pid': proc.pid, 'started': now, 'last_used': now}))
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), '--watch', str(proc.pid)], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def watch(pid):
+    """Stop Qwen `pid` after IDLE seconds without use. Exits when the process is gone or someone else owns the state."""
+    while True:
+        time.sleep(15)
+        st = read_state()
+        if not st or st['pid'] != pid:
+            return
+        if time.time() - st['last_used'] > IDLE:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+            log_event('warm_stop', pid=pid, up_s=int(time.time() - st['started']))
+            STATE.unlink(missing_ok=True)
+            return
+
+
+def wait_up(proc, seconds):
+    """Wait until Qwen answers /health. proc = our Popen (to notice an immediate crash) or None."""
+    t0 = time.time()
+    st = read_state()
+    while time.time() - t0 < seconds:
+        if qwen_up():
+            return True
+        if proc is not None and proc.poll() is not None:
+            return False
+        if proc is None and not (st and pid_alive(st['pid'])):
+            return False
+        time.sleep(0.3)
+    return qwen_up()
+
+
+def classify(ctx):
+    """(verdict, cold). Qwen is expected to be warm; if not it is started (and kept loading even if we stop waiting)."""
+    cold = False
+    if not qwen_up():
+        cold = True
+        t0 = time.time()
+        st = read_state()
+        proc = None
+        if not st:  # nobody is loading it yet
+            proc = start_qwen()
+            if proc is None:
+                return None, cold
+            register(proc)
+        wait = int(os.environ.get('PROMPT_GATE_START_WAIT', 25))
+        if not wait_up(proc, wait):
+            alive = proc.poll() is None if proc else True
+            log_event('timeout' if alive else 'start_failed', waited_s=round(time.time() - t0, 1), warm=bool(st),
+                      note='left loading, next prompt should get a verdict' if alive else 'start command exited')
+            return None, cold
+    touch_state()
+    return ask(ctx), cold
+
+
+def warm():
+    """Stop hook: start Qwen in the background when the chat is long enough that the next prompt will need a verdict."""
+    if mode() == 'off':
+        return
+    data = json.load(sys.stdin)
+    users, _, ctx_tok, _ = read_transcript(data.get('transcript_path', ''))
+    if len(users) < MIN_PRIOR or ctx_tok < int(os.environ.get('PROMPT_GATE_WARM_CTX', 40000)):
+        return
+    if qwen_up() or read_state():
+        touch_state()
+        return
+    proc = start_qwen()
+    if proc is None:
+        return
+    register(proc)
+    log_event('warm_start', pid=proc.pid, ctx_tok=ctx_tok)
 
 
 def main():
@@ -191,7 +305,7 @@ def main():
            f"NEW user message:\n{prompt[:700]}")
     t0 = time.time()
     try:
-        verdict = classify(ctx)
+        verdict, cold = classify(ctx)
     except Exception:
         return
     if verdict is None:
@@ -201,7 +315,7 @@ def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / 'prompt_gate.jsonl', 'a', encoding='utf-8') as f:
         f.write(json.dumps({'ts': time.time(), 'mode': m, 'verdict': verdict, 'ms': ms, 'ctx_tok': approx_tok, 'base_tok': base_tok,
-                            'prev': prev[:200], 'new': prompt[:2000]}, ensure_ascii=False) + '\n')
+                            'cold': cold, 'prev': prev[:200], 'new': prompt[:2000]}, ensure_ascii=False) + '\n')
     min_ctx = int(os.environ.get('PROMPT_GATE_MIN_CTX', 50000))
     if verdict != 'NEW' or approx_tok < min_ctx:
         return
@@ -216,6 +330,11 @@ def main():
 
 if __name__ == '__main__':
     try:
-        main()
+        if '--watch' in sys.argv:
+            watch(int(sys.argv[sys.argv.index('--watch') + 1]))
+        elif '--warm' in sys.argv:
+            warm()
+        else:
+            main()
     except Exception:
         pass

@@ -55,7 +55,7 @@ NVIDIA GPU; tested on RTX 4070 12 GB, 32 GB RAM, ~57 GB of disk.
 
 ```bash
 scripts/download-qwen.sh     # Qwen4-35B-A3B and llama.cpp into ~/qwen4, sha256 checked
-scripts/start-qwen.sh        # optional manual start: the hook starts and stops it itself
+scripts/start-qwen.sh        # optional manual start: the hook warms it up (Stop hook, chat 40k+) and stops it after 10 idle min; timeouts and starts are logged in ~/.claude/cache/prompt_gate.jsonl
 ```
 
 ## Tried and removed

@@ -77,6 +77,9 @@ def main():
                               ('test_nudge.py', f'python3 {CLAUDE / "hooks/test_nudge.py"}', 5)):
         if not has_hook(ups, needle):
             ups.append({'hooks': [{'type': 'command', 'command': cmd, 'timeout': timeout}]})
+    st = hooks.setdefault('Stop', [])  # warms the local Qwen in the background when the chat is long, so the next prompt does not wait for it
+    if not has_hook(st, 'prompt_gate.py --warm'):
+        st.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/prompt_gate.py"} --warm', 'timeout': 10}]})
     ss = hooks.setdefault('SessionStart', [])  # creates/refreshes the project map; prints nothing, Qwen part runs detached
     if not has_hook(ss, 'project_init.py'):
         ss.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/project_init.py"}', 'timeout': 15}]})
@@ -116,7 +119,7 @@ def main():
     write(cp, new, dry)
 
     say('[4/4] done. Restart Claude Code.')
-    say('      prompt_gate starts the local Qwen only when it needs a verdict (~5 s) and stops it right after (run scripts/download-qwen.sh once first);')
+    say('      prompt_gate warms the local Qwen in the background (Stop hook) once the chat is 40k+ tokens and stops it after 10 idle minutes (run scripts/download-qwen.sh once first);')
     say('      edit ~/.claude/cache/prompt_gate.qwen_cmd to use another start command. Without a working Qwen the hook lets every message through.')
     if a.cleanup_legacy:
         old_skill = CLAUDE / 'skills/route'
