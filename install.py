@@ -50,7 +50,8 @@ def main():
     say('[1/4] hook files -> ~/.claude/hooks')
     for src, name in ((HERE / 'hooks/prompt_gate.py', 'prompt_gate.py'), (HERE / 'hooks/test_nudge.py', 'test_nudge.py'),
                       (HERE / 'hooks/memory_nudge.py', 'memory_nudge.py'), (HERE / 'hooks/project_init.py', 'project_init.py'),
-                      (HERE / 'hooks/project_map.py', 'project_map.py'), (HERE / 'scripts/start-qwen.sh', 'start-qwen.sh')):
+                      (HERE / 'hooks/project_map.py', 'project_map.py'), (HERE / 'hooks/ctx_profile.py', 'ctx_profile.py'),
+                      (HERE / 'scripts/start-qwen.sh', 'start-qwen.sh')):
         say(f'  copy {src.relative_to(HERE)}')
         if not dry:
             (CLAUDE / 'hooks').mkdir(parents=True, exist_ok=True)
@@ -78,6 +79,9 @@ def main():
     ss = hooks.setdefault('SessionStart', [])  # creates/refreshes the project map; prints nothing, Qwen part runs detached
     if not has_hook(ss, 'project_init.py'):
         ss.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/project_init.py"}', 'timeout': 15}]})
+    for groups, timeout in ((ups, 10), (ss, 10)):  # "ctx full|slim": tool profile for new sessions
+        if not has_hook(groups, 'ctx_profile.py'):
+            groups.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/ctx_profile.py"}', 'timeout': timeout}]})
     if a.autocompact:
         env['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'] = str(a.autocompact)
     if not env:
