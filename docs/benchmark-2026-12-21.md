@@ -1,40 +1,40 @@
-# Замеры 2026-12-21: что реально экономит токены
+# Benchmark 2026-12-21: what actually saves tokens
 
-Метод: `claude -p` (Sonnet), у каждого варианта свой изолированный `CLAUDE_CONFIG_DIR`, одинаковые синтетические задачи, usage берётся из JSON ответа. Единицы: вход ×1, запись кэша ×1,25, чтение кэша ×0,1, выход ×5 (оценка сообщества, Anthropic формулу не публикует). Прогонов по 2-6 на ячейку, одна модель, задачи небольшие: разницу меньше ~10% считайте шумом. Стенд: `bench/`.
+Method: `claude -p` (Sonnet), each variant with its own isolated `CLAUDE_CONFIG_DIR`, identical synthetic tasks, usage taken from the JSON response. Units: input ×1, cache write ×1.25, cache read ×0.1, output ×5 (community estimate, Anthropic does not publish the formula). 2-6 runs per cell, a single model, small tasks: treat differences under ~10% as noise. Test rig: `bench/`.
 
-## Что осталось в проекте и почему
+## What stayed in the project and why
 
-| Что | Замер | Вывод |
+| What | Measurement | Verdict |
 |---|---|---|
-| Стиль caveman (короткие ответы) | пояснительный ответ 26,4k → 18,0k ед. (−32%), выходных токенов 2178 → 458, качество то же | работает, оставить |
-| Налог на каждый ход от CLAUDE.md, хуков | в тёплом кэше +0,0…0,5k ед. на ход (≈1-3%) | пренебрежимо мало |
-| Хук «новая задача → /clear» в режиме `block` | 0 вызовов модели, 0 токенов; классификатор Qwen: 40-41 верных из 42 примеров (95-98%), 0,37 с | оставить: чистый чат — самый крупный рычаг (хвост контекста стоит ≈0,1 × размер контекста на каждый вызов модели: 35k → 3,3k ед. за ход, 200k → ≈20k) |
-| Тот же хук в режиме `warn` | сообщение видит только человек; Claude всё равно выполнил задачу (4 хода на контексте ~35k) | не экономит, поэтому по умолчанию `block` |
+| Caveman style (short answers) | explanatory answer 26.4k → 18.0k units (−32%), output tokens 2178 → 458, same quality | works, keep |
+| Per-turn tax of CLAUDE.md and hooks | with a warm cache +0.0…0.5k units per turn (≈1-3%) | negligible |
+| "New task → /clear" hook in `block` mode | 0 model calls, 0 tokens; Qwen classifier: 40-41 of 42 examples correct (95-98%), 0.37 s | keep: a clean chat is the biggest lever (the context tail costs ≈0.1 × context size on every model call: 35k → 3.3k units per turn, 200k → ≈20k) |
+| Same hook in `warn` mode | only the human sees the message; Claude did the task anyway (4 turns on a ~35k context) | saves nothing, hence `block` by default |
 
-## Что проверили и убрали
+## What was tested and removed
 
-| Что | Замер | Вывод |
+| What | Measurement | Verdict |
 |---|---|---|
-| Скилл `route` (чтение и поиск уходят локальному Qwen) | Claude не вызывал его ни разу в 53 прогонах. После переделки (хук подсказывает команду) вызывает 3 из 3, но экономии нет: поиск фактов в репо 210 КБ −11%, поиск в логе 320 КБ +22%, сводка по 16 файлам −10%, по 40 файлам +8%, по 25 длинным заметкам −6% (и 1 неверный ответ из 6), +30-100 с | убран. Claude сам читает выборочно (grep, head), делегирование добавляет ход, бриф и проверку (~+5k ед. даже когда выгоды нет) |
-| Счётчик экономии route | «сэкономлено 93k ед.» на задаче, которую Claude сам решает за 22k | счётчик был завышен минимум в 4 раза, убран вместе с route |
-| Воркеры gpt, nim (Free Claude Code, Nvidia NIM) | gpt падал за 1,5 с на каждом вызове; модели minimax, glm, step, kimi на NIM free-tier зависали >45 с (отвечали только qwen4-35b и nemotron) | убраны |
-| RTK (сжатие вывода команд) | шумные команды 33,1k → 47,0k (+42%, разброс большой, ни разу не лучше); за всю историю автора экономия 5k токенов | убран |
-| read-once (запрет повторного чтения) | три чтения подряд без правок: 47,1k → 32,3k (−31%). Цикл «правка → перечитать»: 86,3k → 106,9k (+24%). Пустой хук `true` на `Read` даёт то же 106,6k | убран: проигрыш даёт не логика хука, а сам факт хука на Read, исправить нельзя |
-| Подсказка «досылку лучше править в старом сообщении» | отправка нового сообщения стоит +10,3k ед. один раз, хвост контекста потом +0,3k (малая задача) … +2k (крупная) за ход; правка сообщения заставляет модель повторить всю работу | экономит ≈0, убрана |
-| MCP-версия route | определение инструмента попадает в системный промпт каждого запроса | убрана |
-| AST/LSP «оглавление кода» (Serena и т.п.) | цифры «50-98%» только от самих проектов | не внедряли |
-| Блокирующий хук на `grep -r` и серии чтений | каждая блокировка стоит ход | убран ещё в первой версии |
+| `route` skill (reading and search delegated to a local Qwen) | Claude did not call it once in 53 runs. After a rework (a hook suggests the command) it calls it 3 of 3 times, but there are no savings: fact search in a 210 KB repo −11%, search in a 320 KB log +22%, summary of 16 files −10%, of 40 files +8%, of 25 long notes −6% (and 1 wrong answer out of 6), +30-100 s | removed. Claude already reads selectively (grep, head); delegation adds a turn, a brief and a check (~+5k units even when there is no gain) |
+| `route` savings counter | "saved 93k units" on a task Claude solves by itself for 22k | the counter overstated at least 4x, removed together with `route` |
+| gpt and nim workers (Free Claude Code, Nvidia NIM) | gpt crashed after 1.5 s on every call; minimax, glm, step and kimi models on the NIM free tier hung for >45 s (only qwen4-35b and nemotron answered) | removed |
+| RTK (command output compression) | noisy commands 33.1k → 47.0k (+42%, large spread, never better); 5k tokens saved over the author's whole history | removed |
+| read-once (blocks repeated reads) | three reads in a row without edits: 47.1k → 32.3k (−31%). "Edit → re-read" cycle: 86.3k → 106.9k (+24%). An empty `true` hook on `Read` gives the same 106.6k | removed: the loss comes not from the hook's logic but from having a hook on Read at all, so it cannot be fixed |
+| Hint "better edit the old message than send a follow-up" | sending a new message costs +10.3k units once, then the context tail adds +0.3k (small task) … +2k (large) per turn; editing a message makes the model redo all the work | saves ≈0, removed |
+| MCP version of `route` | the tool definition goes into the system prompt of every request | removed |
+| AST/LSP "code outline" (Serena etc.) | the "50-98%" figures come only from the projects themselves | not adopted |
+| Blocking hook on `grep -r` and read series | every block costs a turn | removed back in the first version |
 
-## Как повторить
+## How to reproduce
 ```bash
 python3 bench/gen_fixtures.py
-python3 bench/bench.py group tax        # налог каждого элемента на пустой ход
-python3 bench/bench.py group caveman    # выходные токены
-python3 bench/bench.py group read_hook  # цена пустого хука на Read
+python3 bench/bench.py group tax        # tax of each element on an empty turn
+python3 bench/bench.py group caveman    # output tokens
+python3 bench/bench.py group read_hook  # cost of an empty hook on Read
 python3 bench/bench.py summary
-python3 bench/bench.py clean            # удалить копию логина из bench/cfg
-python3 bench/gate_eval.py              # точность классификатора (нужен запущенный Qwen)
+python3 bench/bench.py clean            # delete the login copy from bench/cfg
+python3 bench/gate_eval.py              # classifier accuracy (needs a running Qwen)
 ```
 
-## Позже убрано: предупреждение о размере чата (`context_warn`)
-Показывало пользователю строку при контексте >250k. С ранним автокомпактом (≈400k) и хуком `/clear` (от 50k) закрывало только узкую полосу 250-400k внутри одной задачи; польза зависела от того, сделает ли человек `/compact`, и не измерима. За время работы сработало один раз. Убрано как лишнее.
+## Removed later: chat size warning (`context_warn`)
+It showed the user a line when the context exceeded 250k. With early auto-compaction (≈400k) and the `/clear` hook (from 50k), it covered only a narrow 250-400k band within a single task; the benefit depended on whether the human would run `/compact`, and was not measurable. It fired once during its whole lifetime. Removed as redundant.

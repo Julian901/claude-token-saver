@@ -62,7 +62,7 @@ scripts/start-qwen.sh        # optional manual start: the hook starts and stops 
 
 Measured on 2026-12-21 and dropped because they saved nothing or cost more: the `route` skill and its workers (−11%…+22%), RTK (+42% on noisy commands), read-once (+24% in the read–edit–read loop), a context-size warning, gpt / Nvidia NIM workers.
 
-Numbers and method: [docs/benchmark-2026-12-21.md](docs/benchmark-2026-12-21.md) (Russian).
+Numbers and method: [docs/benchmark-2026-12-21.md](docs/benchmark-2026-12-21.md).
 
 ## Limitations
 
