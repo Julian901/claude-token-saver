@@ -1,0 +1,77 @@
+<p align="center">
+  <img src="docs/banner.png" alt="claude-token-saver" width="640">
+</p>
+
+<p align="center"><a href="README.md">English</a> | <b>Русский</b></p>
+
+<p align="center"><b>Меньше расходует лимит Claude Code. Только то, что прошло замер «с этим и без».</b></p>
+
+<p align="center">
+  <img alt="Claude Code" src="https://img.shields.io/badge/Claude_Code-hooks-blueviolet?style=flat-square">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.9+-blue?style=flat-square">
+  <img alt="OS" src="https://img.shields.io/badge/Linux_|_macOS-supported-blue?style=flat-square">
+  <img alt="License" src="https://img.shields.io/badge/License-MIT-green?style=flat-square">
+</p>
+
+<p align="center"><a href="#зачем">Зачем</a> · <a href="#что-входит">Что входит</a> · <a href="#установка">Установка</a> · <a href="#проверили-и-убрали">Что убрали</a> · <a href="#ограничения">Ограничения</a></p>
+
+---
+
+## Зачем
+
+Каждый ход Claude заново читает весь чат, поэтому расход растёт как **размер чата × число ходов**. Самая большая экономия: не тащить длинный чат в новую, не связанную с ним задачу.
+
+Проект неофициальный, не связан с Anthropic. Цифры экономии в единицах расхода: оценка, точную формулу Anthropic не публикует.
+
+## Что входит
+
+| Часть | Что делает |
+|---|---|
+| `hooks/prompt_gate.py` | Чат от 50k токенов, а новое сообщение не связано с прежней задачей: хук останавливает его (0 токенов модели) и советует `/clear`. `!!` в начале отправляет как есть. Решает локальный Qwen (95–98% верных на 42 примерах), запускается только на время проверки. |
+| `templates/CLAUDE.snippet.md` | Правила: объединять вызовы, не перечитывать после правки, искать точечно, тесты только по просьбе, строгий отбор в память проекта. |
+| `hooks/test_nudge.py` | Короткое напоминание про тесты, если в сообщении есть «проверь», «убедись» и т. п. Эффект пока не доказан. |
+| `hooks/project_init.py`, `project_map.py` | Держит карту проекта в его `CLAUDE.md`: на сайте из ~130 файлов поиск дешевле на 24%, на 5 файлах разницы нет. |
+| `hooks/memory_nudge.py` | Каждое 10-е сообщение просит Claude записать факт, который пригодится потом. |
+| стиль caveman (по желанию) | Короткие ответы ([caveman](https://github.com/JuliusBrussee/caveman)): −32% на пояснительных ответах без потери качества. |
+| `scripts/context-audit.py`, `cache-report.py` | Только читают: лишние скиллы / плагины / MCP, кэш и расход по сессиям. |
+| `bench/` | Стенд, чтобы проверять новые идеи на цифрах. |
+
+## Установка
+
+Linux или macOS, Python 3.9+, [Claude Code](https://code.claude.com/docs/en/setup).
+
+```bash
+git clone https://github.com/Julian901/claude-token-saver && cd claude-token-saver
+python3 install.py --dry-run              # посмотреть, что изменится
+python3 install.py --cleanup-legacy       # поставить и убрать хуки старых версий
+python3 install.py --autocompact 40       # по желанию: ранний автокомпакт
+```
+
+Перезапустите Claude Code. Установщик делает копии настроек (`*.bak-token-saver`), повторный запуск безопасен.
+
+### Локальный Qwen (нужен только `prompt_gate`)
+
+Видеокарта NVIDIA; проверено на RTX 4070 12 ГБ, 32 ГБ ОЗУ, ~57 ГБ диска.
+
+```bash
+scripts/download-qwen.sh     # Qwen4-35B-A3B и llama.cpp в ~/qwen4, с проверкой sha256
+scripts/start-qwen.sh        # ручной запуск по желанию: хук сам запускает и останавливает
+```
+
+## Проверили и убрали
+
+Замеры 2026-12-21: не экономят или обходятся дороже. Это скилл `route` и его воркеры (−11%…+22%), RTK (+42% на шумных командах), read-once (+24% в цикле «правка → чтение»), предупреждение о размере чата, воркеры gpt / Nvidia NIM.
+
+Цифры и методика: [docs/benchmark-2026-12-21.md](docs/benchmark-2026-12-21.md).
+
+## Ограничения
+
+- Sonnet, синтетические задачи, 2–6 прогонов на вариант: разницу меньше ~10% считайте шумом.
+- `bench/` копирует ваш логин Claude в `bench/cfg`: после замеров выполните `python3 bench/bench.py clean`.
+- Хук `/clear` опирается на маленькую модель и ошибается примерно в 5% случаев, поэтому есть `!!`.
+
+Режимы хуков и устройство: [docs/details.ru.md](docs/details.ru.md).
+
+## Лицензия
+
+[MIT](LICENSE). Идея методики сравнения из [caveman](https://github.com/JuliusBrussee/caveman), код написан заново.
