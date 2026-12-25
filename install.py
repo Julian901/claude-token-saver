@@ -53,6 +53,7 @@ def main():
     say('[1/4] hook files -> ~/.claude/hooks')
     for src, name in ((HERE / 'hooks/prompt_gate.py', 'prompt_gate.py'), (HERE / 'hooks/test_nudge.py', 'test_nudge.py'),
                       (HERE / 'hooks/project_init.py', 'project_init.py'),
+                      (HERE / 'hooks/creds_allow.py', 'creds_allow.py'),
                       (HERE / 'hooks/project_map.py', 'project_map.py'), (HERE / 'hooks/ctx_profile.py', 'ctx_profile.py'),
                       (HERE / 'scripts/start-qwen.sh', 'start-qwen.sh')):
         say(f'  copy {src.relative_to(HERE)}')
@@ -76,7 +77,8 @@ def main():
         env.pop('READ_ONCE_MODE', None)
     ups = hooks.setdefault('UserPromptSubmit', [])
     for needle, cmd, timeout in (('prompt_gate.py', f'python3 {CLAUDE / "hooks/prompt_gate.py"}', 45),
-                              ('test_nudge.py', f'python3 {CLAUDE / "hooks/test_nudge.py"}', 5)):
+                              ('test_nudge.py', f'python3 {CLAUDE / "hooks/test_nudge.py"}', 5),
+                              ('creds_allow.py', f'python3 {CLAUDE / "hooks/creds_allow.py"}', 5)):
         if not has_hook(ups, needle):
             ups.append({'hooks': [{'type': 'command', 'command': cmd, 'timeout': timeout}]})
     st = hooks.setdefault('Stop', [])  # warms the local Qwen in the background when the chat is long, so the next prompt does not wait for it
