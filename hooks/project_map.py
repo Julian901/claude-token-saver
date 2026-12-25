@@ -220,7 +220,7 @@ def facts(root):
             if cnt:
                 tops = ', '.join(x for x, _ in sorted(exts.items(), key=lambda t: -t[1])[:3] if x)
                 items.append({'name': e + '/', 'kind': 'dir', 'size': cnt * 1000, 'purpose': '', 'fallback': f'{cnt} files ({tops})' if tops else f'{cnt} files'})
-        elif p.suffix.lower() in SRC_EXT and p.stat().st_size > 0:
+        elif p.suffix.lower() in SRC_EXT and p.is_file() and p.stat().st_size > 0:  # is_file: a broken symlink must not kill the whole map
             items.append({'name': e, 'kind': 'file', 'size': p.stat().st_size, 'purpose': first_line(p), 'fallback': ''})
     items.sort(key=lambda i: (-i['size']))
     F['items'] = items[:14]
@@ -278,9 +278,12 @@ def parse_block(text):
 
 
 def atomic_write(path, text):
+    path = Path(os.path.realpath(path))  # a symlinked CLAUDE.md stays a symlink
+    mode = path.stat().st_mode & 0o777
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix='.CLAUDE.md.')
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
         f.write(text)
+    os.chmod(tmp, mode)  # mkstemp creates 0600: without this every refresh takes away group/other read access
     os.replace(tmp, path)
 
 
@@ -358,6 +361,8 @@ def enrich(root):
     proc = None
     try:
         if not pg.qwen_up():
+            if pg.read_state():
+                return  # prompt_gate is already loading Qwen on the same port; the summary is retried in a later session
             proc = pg.start_qwen()
             if proc is None:
                 return

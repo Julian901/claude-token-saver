@@ -16,8 +16,10 @@ def say(msg): print(msg)
 
 
 def backup(path, dry):
-    if path.exists() and not dry:
-        shutil.copy2(path, str(path) + '.bak-token-saver')
+    """The first backup is the file as it was before this project: a second run must not overwrite it."""
+    bak = Path(str(path) + '.bak-token-saver')
+    if path.exists() and not bak.exists() and not dry:
+        shutil.copy2(path, bak)
 
 
 def write(path, text, dry):
@@ -110,6 +112,8 @@ def main():
     cp = CLAUDE / 'CLAUDE.md'
     old = cp.read_text() if cp.exists() else ''
     block = f'{MARK_A}\n{(HERE / "templates/CLAUDE.snippet.md").read_text().strip()}\n{MARK_B}'
+    if MARK_A in old and MARK_B not in old.split(MARK_A, 1)[1]:
+        raise SystemExit(f'{cp}: found {MARK_A} without {MARK_B}. Restore the end marker and run again; the file was not changed.')
     if MARK_A in old:
         pre_, rest = old.split(MARK_A, 1)
         new = pre_ + block + rest.split(MARK_B, 1)[1]

@@ -138,7 +138,7 @@ def qwen_cmd():
     return c
 
 
-STATE = CACHE / 'qwen_warm.json'  # {"pid", "started", "last_used"}: Qwen started by this hook
+STATE = CACHE / 'qwen_warm.json'  # {"pid", "pstart", "started", "last_used"}: Qwen started by this hook
 IDLE = int(os.environ.get('PROMPT_GATE_IDLE', 600))
 
 
@@ -188,10 +188,18 @@ def pid_alive(pid):
         return False
 
 
+def proc_start(pid):
+    """Kernel start time of a process: tells our Qwen from an unrelated process that got the same pid after a reboot."""
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
 def read_state():
     try:
         st = json.loads(STATE.read_text())
-        return st if pid_alive(st.get('pid')) else None
+        return st if pid_alive(st.get('pid')) and st.get('pstart') == proc_start(st['pid']) else None
     except Exception:
         return None
 
@@ -206,7 +214,7 @@ def touch_state(pid=None):
 def register(proc):
     """Remember a Qwen we started and spawn the detached idle watcher that will stop it."""
     now = time.time()
-    STATE.write_text(json.dumps({'pid': proc.pid, 'started': now, 'last_used': now}))
+    STATE.write_text(json.dumps({'pid': proc.pid, 'pstart': proc_start(proc.pid), 'started': now, 'last_used': now}))
     subprocess.Popen([sys.executable, os.path.abspath(__file__), '--watch', str(proc.pid)], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 

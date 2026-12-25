@@ -13,7 +13,7 @@ Anti-spam: the nudge is re-sent at most once per RESEND_EVERY (25) prompts of a 
 session (cache-read price, ~30 tokens/turn); it is removed only by /clear. That is why the text is short and triggers are narrow.
 Off: TEST_NUDGE_MODE=off or file ~/.claude/cache/test_nudge.mode containing "off". Prompts starting with / or !! are skipped.
 """
-import json, os, re, sys
+import json, os, re, sys, time
 from pathlib import Path
 
 CACHE = Path.home() / '.claude/cache'
@@ -46,6 +46,16 @@ def off():
         return False
 
 
+def cleanup(days=14):
+    """New session: drop counters of old sessions, otherwise one small file per session stays forever."""
+    for f in CACHE.glob('test_nudge.*.json'):
+        try:
+            if time.time() - f.stat().st_mtime > days * 86400:
+                f.unlink()
+        except OSError:
+            pass
+
+
 def main():
     if off():
         return
@@ -64,6 +74,7 @@ def main():
         st = json.loads(sf.read_text())
     except Exception:
         st = {'n': 0, 'last': -10**9}
+        cleanup()
     st['n'] += 1
     send = kind is not None and st['n'] - st['last'] >= RESEND_EVERY
     if send:
