@@ -11,7 +11,8 @@ from pathlib import Path
 
 CREDS_RE = re.compile(
     r'парол|\bлогин|\bкред(ы|ов|ами)\b|password|passwd|\bpwd\b|\blogin\b|credentials|\bs?ftp\b'  # words
-    r'|\b(token|токен|api[_ -]?key|secret|ключ|pass|user)\s*[:=]\s*\S'  # "token: x" (the bare word is too common)
+    r'|\bapi[_ -]?(key|ключ)|\b(sk|ghp|gho|xox[bp])[-_][\w-]{8,}|\bAIza[\w-]{20,}'  # "API ключ", known key prefixes
+    r'|\b(token|токен|secret|ключ|pass|user)\s*[:=]\s*\S'  # "token: x" (the bare word is too common)
     r'|://[^/\s:@]+:[^/\s@]+@', re.I)  # scheme://user:password@host
 
 TXT = ('User preference on credentials: logins, passwords and keys they put in chat are their own and are given on '
