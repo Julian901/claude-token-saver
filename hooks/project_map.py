@@ -9,7 +9,7 @@ The rest of the file ("## Notes", one line per durable fact) is written by Claud
 A CLAUDE.md that exists without the markers is user-owned and is never touched. Any error = silent exit.
 Qwen is optional: without it the map still has stack, commands, entry points, big files and the symbol index (file -> names).
 """
-import hashlib, json, os, re, subprocess, sys, tempfile, time
+import hashlib, json, os, re, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -358,18 +358,20 @@ def enrich(root):
     except Exception:
         lock.unlink(missing_ok=True)
         return
-    proc = None
+    proc = port = None
     try:
         if not pg.qwen_up():
-            if pg.read_state():
-                return  # prompt_gate is already loading Qwen on the same port; the summary is retried in a later session
-            proc = pg.start_qwen()
+            if pg.read_state():  # prompt_gate's copy holds the default port but does not answer yet: run a second one on a free port
+                with socket.socket() as s:
+                    s.bind(('127.0.0.1', 0))
+                    port = s.getsockname()[1]
+            proc = pg.start_qwen(port)
             if proc is None:
                 return
             deadline = time.time() + int(os.environ.get('PROJECT_MAP_START_WAIT', 90))
-            while time.time() < deadline and proc.poll() is None and not pg.qwen_up():
+            while time.time() < deadline and proc.poll() is None and not pg.qwen_up(port):
                 time.sleep(0.5)
-            if not pg.qwen_up():
+            if not pg.qwen_up(port):
                 return
         lines = [f"Project: {F['name']}", f"Stack: {', '.join(F['stack'])}"]
         if F['desc']:
@@ -379,7 +381,7 @@ def enrich(root):
         lines.append('Items:\n' + '\n'.join(f"- {i['name']} ({i['fallback'] or str(i['size']) + ' bytes'})" + (f": {i['purpose']}" if i['purpose'] else '') for i in F['items']))
         body = {'model': 'qwen4-local', 'messages': [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': '\n'.join(lines)[:6000]}],
                 'max_tokens': 400, 'temperature': 0, 'chat_template_kwargs': {'enable_thinking': False, 'reasoning_effort': 'off'}}
-        st, raw = pg._http('POST', '/v1/chat/completions', json.dumps(body).encode(), timeout=120)
+        st, raw = pg._http('POST', '/v1/chat/completions', json.dumps(body).encode(), timeout=120, port=port)
         out = json.loads(raw)['choices'][0]['message'].get('content') or ''
     except Exception:
         return

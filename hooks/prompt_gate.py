@@ -92,8 +92,8 @@ def read_transcript(path):
     return users, last_asst, chat, base
 
 
-def _http(method, path, body=None, timeout=8):
-    c = http.client.HTTPConnection('127.0.0.1', int(URL.rsplit(':', 1)[1]), timeout=timeout)
+def _http(method, path, body=None, timeout=8, port=None):
+    c = http.client.HTTPConnection('127.0.0.1', port or int(URL.rsplit(':', 1)[1]), timeout=timeout)
     try:
         c.request(method, path, body=body, headers={'Content-Type': 'application/json'} if body else {})
         r = c.getresponse()
@@ -118,9 +118,9 @@ def ask(prompt_txt):
     return 'CONTINUE'
 
 
-def qwen_up():
+def qwen_up(port=None):
     try:
-        return _http('GET', '/health', timeout=0.7)[0] == 200
+        return _http('GET', '/health', timeout=0.7, port=port)[0] == 200
     except Exception:
         return False
 
@@ -151,7 +151,7 @@ def log_event(event, **kw):
         pass
 
 
-def start_qwen():
+def start_qwen(port=None):
     """Start the local Qwen detached (light profile: small context, no vision); returns the Popen (or None if there is no start command)."""
     cmd = qwen_cmd()
     if not cmd:
@@ -169,6 +169,8 @@ def start_qwen():
     env = dict(os.environ)
     env.setdefault('CTX', '16384')
     env.setdefault('NO_MMPROJ', '1')
+    if port:
+        env['QWEN_PORT'] = str(port)  # a second copy next to the one on the default port
     return subprocess.Popen(['bash', '-c', 'exec ' + cmd], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             start_new_session=True, env=env)
 
