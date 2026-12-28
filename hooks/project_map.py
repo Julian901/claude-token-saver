@@ -9,7 +9,7 @@ The rest of the file ("## Notes", one line per durable fact) is written by Claud
 A CLAUDE.md that exists without the markers is user-owned and is never touched. Any error = silent exit.
 Qwen is optional: without it the map still has stack, commands, entry points, big files and the symbol index (file -> names).
 """
-import hashlib, json, os, re, socket, subprocess, sys, tempfile, time
+import hashlib, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -361,10 +361,7 @@ def enrich(root):
     proc = port = None
     try:
         if not pg.qwen_up():
-            if pg.read_state():  # prompt_gate's copy holds the default port but does not answer yet: run a second one on a free port
-                with socket.socket() as s:
-                    s.bind(('127.0.0.1', 0))
-                    port = s.getsockname()[1]
+            port = pg.pick_port()  # a second copy if prompt_gate's one holds the default port but does not answer yet
             proc = pg.start_qwen(port)
             if proc is None:
                 return

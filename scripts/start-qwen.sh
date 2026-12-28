@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Start llama-server with Qwen4-35B-A3B (IQ3_XXS) + vision. Run by hand (hooks/prompt_gate.py talks to it on 127.0.0.1:18742).
+# If 18742 is taken and QWEN_PORT is not set, any free port is used (see the "listening on" log line).
 # Layout produced by scripts/download-qwen.sh. Override with env vars.
 set -euo pipefail
 QWEN_HOME="${QWEN_HOME:-$HOME/qwen4}"
@@ -8,9 +9,21 @@ export LD_LIBRARY_PATH="${CUDART_DIR:-$QWEN_HOME/cudart-llama-b13146-bin-ubuntu-
 # NO_MMPROJ=1 skips the vision projector (prompt_gate is text only: faster start, less memory). prompt_gate also sets CTX=16384.
 MM=(--mmproj "$QWEN_HOME/mmproj.gguf" --no-mmproj-offload)
 [ "${NO_MMPROJ:-0}" = 1 ] && MM=()
+PORT="${QWEN_PORT:-$(python3 -c '
+import socket
+for want in (18742, 0):
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.bind(("127.0.0.1", want))
+    except OSError:
+        continue
+    print(s.getsockname()[1])
+    break
+')}"
 exec "$LLAMA/llama-server" \
   -m "$QWEN_HOME/model-00001-of-00002.gguf" "${MM[@]}" \
-  --alias qwen4-local --host 127.0.0.1 --port "${QWEN_PORT:-18742}" --offline --no-webui --jinja \
+  --alias qwen4-local --host 127.0.0.1 --port "$PORT" --offline --no-webui --jinja \
   --reasoning-format deepseek \
   --chat-template-kwargs '{"reasoning_effort":"high","preserve_thinking":true}' \
   --reasoning-budget "${REASONING_BUDGET:-4096}" \

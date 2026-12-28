@@ -52,7 +52,7 @@ python3 install.py --autocompact 40       # по желанию: ранний а
 - Модель: [ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF), ревизия `5ad37d0645bfce69cab202c1077fad1243e25bed`, файл `IQ3_XXS` + `mmproj`. Рантайм llama.cpp **b13146**, CUDA 12.8 для Linux x64.
 ```bash
 scripts/download-qwen.sh     # качает всё в ~/qwen4, докачка и sha256 включены
-scripts/start-qwen.sh        # ручной запуск llama-server на 127.0.0.1:18742 (держит ~10 ГБ видеопамяти, пока работает)
+scripts/start-qwen.sh        # ручной запуск llama-server на 127.0.0.1:18742, а если порт занят — на любом свободном (держит ~10 ГБ видеопамяти, пока работает)
 ```
 Запускать вручную не обязательно: `install.py` копирует `start-qwen.sh` в `~/.claude/hooks/` и записывает команду запуска в `~/.claude/cache/prompt_gate.qwen_cmd`. Хук включает Qwen только когда нужен вердикт (чат от 50k токенов и сообщение от 20 символов; короткие «ок», «да, делай» не проверяются), ждёт его до 25 секунд (`PROMPT_GATE_START_WAIT`), получает ответ и сразу останавливает Qwen. Весь цикл занимает около 5 секунд на такое сообщение; если Qwen не поднялся, сообщение проходит без проверки. Если ты запустил Qwen сам, хук его не трогает; `PROMPT_GATE_KEEP=1` не останавливает и свой запуск. Свою команду запуска можно задать переменной `PROMPT_GATE_QWEN_CMD` или в файле `qwen_cmd`.
 

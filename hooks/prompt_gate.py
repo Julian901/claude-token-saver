@@ -17,12 +17,12 @@ A Qwen you started yourself is never touched. Everything is logged to ~/.claude/
 (appended, trimmed at 2 MB). Start command: env PROMPT_GATE_QWEN_CMD or ~/.claude/cache/prompt_gate.qwen_cmd (default ~/qwen4/start-qwen.sh);
 the hook starts it light (CTX=16384, NO_MMPROJ=1: text only), start-qwen.sh run by hand keeps the full setup.
 """
-import http.client, json, os, signal, subprocess, sys, time
+import http.client, json, os, signal, socket, subprocess, sys, time
 from pathlib import Path
 
 HOME = Path.home()
 CACHE = HOME / '.claude/cache'
-URL = 'http://127.0.0.1:18742'
+PORT = 18742  # preferred; if something else holds it, a free one is picked and remembered in STATE
 TIMEOUT = 8  # hook timeout in settings must be larger
 MIN_PRIOR = 1  # need at least this many earlier user prompts to judge
 
@@ -92,8 +92,20 @@ def read_transcript(path):
     return users, last_asst, chat, base
 
 
+def pick_port():
+    """The preferred port if nothing is listening on it, else any free one."""
+    for want in (PORT, 0):
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind(('127.0.0.1', want))
+            except OSError:
+                continue
+            return s.getsockname()[1]
+
+
 def _http(method, path, body=None, timeout=8, port=None):
-    c = http.client.HTTPConnection('127.0.0.1', port or int(URL.rsplit(':', 1)[1]), timeout=timeout)
+    c = http.client.HTTPConnection('127.0.0.1', port or (read_state() or {}).get('port') or PORT, timeout=timeout)
     try:
         c.request(method, path, body=body, headers={'Content-Type': 'application/json'} if body else {})
         r = c.getresponse()
@@ -138,7 +150,7 @@ def qwen_cmd():
     return c
 
 
-STATE = CACHE / 'qwen_warm.json'  # {"pid", "pstart", "started", "last_used"}: Qwen started by this hook
+STATE = CACHE / 'qwen_warm.json'  # {"pid", "pstart", "port", "started", "last_used"}: Qwen started by this hook
 IDLE = int(os.environ.get('PROMPT_GATE_IDLE', 600))
 
 
@@ -169,10 +181,12 @@ def start_qwen(port=None):
     env = dict(os.environ)
     env.setdefault('CTX', '16384')
     env.setdefault('NO_MMPROJ', '1')
-    if port:
-        env['QWEN_PORT'] = str(port)  # a second copy next to the one on the default port
-    return subprocess.Popen(['bash', '-c', 'exec ' + cmd], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+    port = port or pick_port()
+    env['QWEN_PORT'] = str(port)
+    proc = subprocess.Popen(['bash', '-c', 'exec ' + cmd], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             start_new_session=True, env=env)
+    proc.port = port
+    return proc
 
 
 def stop_qwen(proc):
@@ -216,7 +230,7 @@ def touch_state(pid=None):
 def register(proc):
     """Remember a Qwen we started and spawn the detached idle watcher that will stop it."""
     now = time.time()
-    STATE.write_text(json.dumps({'pid': proc.pid, 'pstart': proc_start(proc.pid), 'started': now, 'last_used': now}))
+    STATE.write_text(json.dumps({'pid': proc.pid, 'pstart': proc_start(proc.pid), 'port': proc.port, 'started': now, 'last_used': now}))
     subprocess.Popen([sys.executable, os.path.abspath(__file__), '--watch', str(proc.pid)], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
