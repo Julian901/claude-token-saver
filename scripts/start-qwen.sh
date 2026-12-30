@@ -9,6 +9,9 @@ export LD_LIBRARY_PATH="${CUDART_DIR:-$QWEN_HOME/cudart-llama-b13146-bin-ubuntu-
 # NO_MMPROJ=1 skips the vision projector (prompt_gate is text only: faster start, less memory). prompt_gate also sets CTX=16384.
 MM=(--mmproj "$QWEN_HOME/mmproj.gguf" --no-mmproj-offload)
 [ "${NO_MMPROJ:-0}" = 1 ] && MM=()
+# GPU_LAYERS=N keeps only N layers on the GPU (prompt_gate sets 8: ~3 GB); unset = take all free memory but 1 GB.
+FIT=(--fit on --fit-target 1024)
+[ -n "${GPU_LAYERS:-}" ] && FIT=(--fit off -ngl "$GPU_LAYERS")
 PORT="${QWEN_PORT:-$(python3 -c '
 import socket
 for want in (18742, 0):
@@ -29,5 +32,5 @@ exec "$LLAMA/llama-server" \
   --reasoning-budget "${REASONING_BUDGET:-4096}" \
   --reasoning-budget-message $'\n\nI have thought enough. Final answer now.\n' \
   -c "${CTX:-65536}" --cache-ram 2048 -np 1 -fa on -ctk q8_0 -ctv q8_0 \
-  --fit on --fit-target 1024 -b 512 -ub 256 -t "${THREADS:-8}" \
+  "${FIT[@]}" -b 512 -ub 256 -t "${THREADS:-8}" \
   --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0

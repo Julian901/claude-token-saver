@@ -15,7 +15,7 @@ when the page cache is cold, so it is WARMED UP instead of started on demand:
 A Qwen you started yourself is never touched. Everything is logged to ~/.claude/cache/prompt_gate.jsonl as {"event": ...}
 (warm_start, warm_stop, timeout, start_failed); verdict lines have no "event" key. Server log: ~/.claude/cache/qwen-server.log
 (appended, trimmed at 2 MB). Start command: env PROMPT_GATE_QWEN_CMD or ~/.claude/cache/prompt_gate.qwen_cmd (default ~/qwen4/start-qwen.sh);
-the hook starts it light (CTX=16384, NO_MMPROJ=1: text only), start-qwen.sh run by hand keeps the full setup.
+the hook starts it light (CTX=16384, NO_MMPROJ=1: text only, GPU_LAYERS=8: ~3 GB of VRAM), start-qwen.sh run by hand keeps the full setup.
 """
 import http.client, json, os, signal, socket, subprocess, sys, time
 from pathlib import Path
@@ -164,7 +164,7 @@ def log_event(event, **kw):
 
 
 def start_qwen(port=None):
-    """Start the local Qwen detached (light profile: small context, no vision); returns the Popen (or None if there is no start command)."""
+    """Start the local Qwen detached (light profile: small context, no vision, few GPU layers); returns the Popen (or None if there is no start command)."""
     cmd = qwen_cmd()
     if not cmd:
         return None
@@ -181,6 +181,7 @@ def start_qwen(port=None):
     env = dict(os.environ)
     env.setdefault('CTX', '16384')
     env.setdefault('NO_MMPROJ', '1')
+    env.setdefault('GPU_LAYERS', '8')  # a one-word verdict does not need the whole GPU
     port = port or pick_port()
     env['QWEN_PORT'] = str(port)
     proc = subprocess.Popen(['bash', '-c', 'exec ' + cmd], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -235,8 +236,26 @@ def register(proc):
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
+def warm_up(port, seconds=120):
+    """The first request after a load reads the CPU-side weights and outlasts TIMEOUT: spend it here, not on a real prompt."""
+    body = {'model': 'qwen4-local', 'messages': [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': 'NEW user message:\nhello'}],
+            'max_tokens': 1, 'temperature': 0, 'chat_template_kwargs': {'enable_thinking': False, 'reasoning_effort': 'off'}}
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if qwen_up(port):
+            try:
+                _http('POST', '/v1/chat/completions', json.dumps(body).encode(), timeout=seconds, port=port)
+            except Exception:
+                pass
+            return
+        time.sleep(1)
+
+
 def watch(pid):
     """Stop Qwen `pid` after IDLE seconds without use. Exits when the process is gone or someone else owns the state."""
+    st = read_state()
+    if st and st['pid'] == pid:
+        warm_up(st['port'])
     while True:
         time.sleep(15)
         st = read_state()
