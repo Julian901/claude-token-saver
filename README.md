@@ -43,9 +43,9 @@ Unofficial project, not affiliated with Anthropic. Savings are in estimated usag
 |---|---|---|
 | `prompt_gate` + local model | yes | no |
 | Project map | yes | no |
-| Notes instead of auto memory | yes | no |
+| Notes instead of auto memory | yes | yes |
 | `context-audit.py`, `cache-report.py` | yes | no |
-| `CLAUDE.md` rules | yes | yes, without the map and memory parts |
+| `CLAUDE.md` rules | yes | yes, without the map parts |
 | `test_nudge`, `creds_allow`, `ctx_profile`, caveman | yes | yes |
 | Tool profile | unchanged (`ctx full\|slim`) | `slim` |
 

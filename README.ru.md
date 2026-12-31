@@ -39,7 +39,7 @@
 
 ## Версии
 
-`python3 install.py`: полная. `python3 install.py --limited`: ограниченная, без `prompt_gate` и локальной модели, без карты проекта, без Notes вместо auto memory и без `context-audit.py` / `cache-report.py`; остаются правила `CLAUDE.md`, `test_nudge`, `creds_allow`, `ctx_profile`, caveman, профиль `slim`.
+`python3 install.py`: полная. `python3 install.py --limited`: ограниченная, без `prompt_gate` и локальной модели, без карты проекта и без `context-audit.py` / `cache-report.py`; остаются Notes вместо auto memory, правила `CLAUDE.md`, `test_nudge`, `creds_allow`, `ctx_profile`, caveman, профиль `slim`.
 
 ## Установка
 

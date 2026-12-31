@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Install claude-token-saver: the prompt_gate hook, settings, CLAUDE.md rules.
---limited installs a smaller version: no prompt_gate or local model, no project map, auto memory stays as Claude Code
-ships it, tool profile "slim".
+--limited installs a smaller version: no prompt_gate or local model, no project map, tool profile "slim".
 Idempotent. Backs up every file it changes (*.bak-token-saver). Use --dry-run to preview.
 --cleanup-legacy also removes what older versions installed (route skill, route_guard, RTK and read-once hooks)."""
 import argparse, json, shutil, sys
@@ -50,9 +49,8 @@ def strip_legacy(hooks, env, needles):
 
 
 def limited_rules(text):
-    """CLAUDE.md rules without the project map and the Notes memory."""
-    parts = [p for p in text.split('\n## ') if not p.startswith('Project memory')]
-    return '\n'.join(l for l in '\n## '.join(parts).split('\n') if 'project map' not in l)
+    """CLAUDE.md rules without the project map."""
+    return '\n'.join(l for l in text.split('\n') if 'project map' not in l)
 
 
 def main():
@@ -61,7 +59,7 @@ def main():
     ap.add_argument('--autocompact', type=int, metavar='TOKENS', help='auto-compact window in tokens, 100000 or more; Claude Code caps it at the model context window (default 250000; a value you already set is kept)')
     ap.add_argument('--cleanup-legacy', action='store_true', help='remove the route skill, route_guard, RTK and read-once hooks of older versions')
     ap.add_argument('--keep-auto-memory', action='store_true', help='leave Claude Code auto memory on')
-    ap.add_argument('--limited', action='store_true', help='smaller version: no local model, project map or Notes memory; tool profile slim')
+    ap.add_argument('--limited', action='store_true', help='smaller version: no local model or project map; tool profile slim')
     a = ap.parse_args(); dry = a.dry_run
 
     say('[1/4] hook files -> ~/.claude/hooks')
@@ -118,11 +116,7 @@ def main():
         hooks.pop(event)
     cp = CLAUDE / 'CLAUDE.md'
     old = cp.read_text() if cp.exists() else ''
-    had_notes = MARK_A in old and '## Project memory' in old.split(MARK_A, 1)[1].split(MARK_B)[0]
-    if a.limited and had_notes and s.get('autoMemoryEnabled') is False:  # set by an earlier full install
-        s.pop('autoMemoryEnabled')
-        say('  auto memory back on')
-    if not a.limited and not a.keep_auto_memory:  # ~900 tokens on every call; Notes in the project CLAUDE.md replace it
+    if not a.keep_auto_memory:  # ~900 tokens on every call; Notes in the project CLAUDE.md replace it
         s['autoMemoryEnabled'] = False
         old = sorted(CLAUDE.glob('projects/*/memory/MEMORY.md'))
         if old:
