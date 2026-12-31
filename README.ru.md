@@ -33,13 +33,13 @@
 | `hooks/creds_allow.py` | Сообщение велит делать без спроса («отправь сам», «без спроса»): хук сообщает Claude, что это согласие на названные действия. В сообщении есть логин, пароль или ключ: хук сообщает Claude, что они даны намеренно, чтобы он брал их из чата, не просил вынести в файл или сменить. Это предпочтение, а не смена прав: встроенные ограничения (например, ввод паролей в поля браузера) остаются. Секрет лежит в истории чата открытым текстом. Отключить: `echo off > ~/.claude/cache/creds_allow.mode`. |
 | `hooks/project_init.py`, `project_map.py` | Держит в `CLAUDE.md` проекта карту (файлы и имена их функций/классов): поиск по незнакомому коду дешевле на 23% по расчёту ([замер](docs/benchmark-memory.md)). |
 | Auto memory выключена, только Notes | Установщик ставит `autoMemoryEnabled: false` (на ~900 токенов меньше в каждом вызове); долгоживущие факты идут в `## Notes` проектного `CLAUDE.md`. Оставить: `--keep-auto-memory`. |
-| стиль caveman (по желанию) | Короткие ответы ([caveman](https://github.com/JuliusBrussee/caveman)): −32% на пояснительных ответах без потери качества. |
+| стиль caveman | Строка `UserPromptSubmit`, ставится во всех версиях: короткие ответы ([caveman](https://github.com/JuliusBrussee/caveman)): −32% на пояснительных ответах без потери качества. В чате отключается словами «stop caveman». |
 | `scripts/context-audit.py`, `cache-report.py` | Только читают: лишние скиллы / плагины / MCP, кэш и расход по сессиям. |
 | `bench/` | Стенд, чтобы проверять новые идеи на цифрах. |
 
 ## Версии
 
-`python3 install.py`: полная. `python3 install.py --limited`: ограниченная, без `prompt_gate` и локальной модели, без карты проекта, без Notes вместо auto memory и без `context-audit.py` / `cache-report.py`; остаются правила `CLAUDE.md`, `test_nudge`, `creds_allow`, `ctx_profile`, профиль `slim`.
+`python3 install.py`: полная. `python3 install.py --limited`: ограниченная, без `prompt_gate` и локальной модели, без карты проекта, без Notes вместо auto memory и без `context-audit.py` / `cache-report.py`; остаются правила `CLAUDE.md`, `test_nudge`, `creds_allow`, `ctx_profile`, caveman, профиль `slim`.
 
 ## Установка
 

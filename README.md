@@ -33,7 +33,7 @@ Unofficial project, not affiliated with Anthropic. Savings are in estimated usag
 | `hooks/creds_allow.py` | A message that says to act without asking ("send it without asking", "отправь сам"): tells Claude this is consent for the actions it names. Message with a login, password or key: tells Claude you gave it on purpose, so it uses it from chat instead of asking for a file or a rotation. A preference, not a permission change: built-in limits (e.g. typing passwords into browser fields) stay. The secret remains in the transcript as plain text. Off: `echo off > ~/.claude/cache/creds_allow.mode`. |
 | `hooks/project_init.py`, `project_map.py` | Keeps a project map (files and their function/class names) in the project's `CLAUDE.md`: −23% projected cost of finding a place in unfamiliar code ([measurement](docs/benchmark-memory.md)). |
 | Auto memory off, Notes only | The installer sets `autoMemoryEnabled: false` (~900 tokens less on every call); durable facts go to `## Notes` in the project `CLAUDE.md`. Keep it with `--keep-auto-memory`. |
-| caveman style (optional) | Short answers ([caveman](https://github.com/JuliusBrussee/caveman)): −32% units on explanatory answers, same quality. |
+| caveman style | A `UserPromptSubmit` line installed in every version: short answers ([caveman](https://github.com/JuliusBrussee/caveman)): −32% units on explanatory answers, same quality. Say "stop caveman" to drop it in a chat. |
 | `scripts/context-audit.py`, `cache-report.py` | Read-only: unused skills / plugins / MCPs, cache hits and usage per session. |
 | `bench/` | A/B runner to check any new idea on numbers. |
 
@@ -46,7 +46,7 @@ Unofficial project, not affiliated with Anthropic. Savings are in estimated usag
 | Notes instead of auto memory | yes | no |
 | `context-audit.py`, `cache-report.py` | yes | no |
 | `CLAUDE.md` rules | yes | yes, without the map and memory parts |
-| `test_nudge`, `creds_allow`, `ctx_profile` | yes | yes |
+| `test_nudge`, `creds_allow`, `ctx_profile`, caveman | yes | yes |
 | Tool profile | unchanged (`ctx full\|slim`) | `slim` |
 
 The limited version needs no GPU and downloads nothing. Running `install.py --limited` over a full install removes its extra hooks.

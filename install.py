@@ -13,6 +13,10 @@ MARK_A, MARK_B = '<!-- claude-token-saver:start -->', '<!-- claude-token-saver:e
 LEGACY_CMD = ('route_guard.py', 'rtk hook', 'read-once/')
 OWN_OLD_CMD = ('context_warn.py', 'memory_nudge.py')  # earlier hooks of this project, removed after measurement
 FULL_ONLY = ('prompt_gate.py', 'project_init.py')  # hooks that --limited does not install and removes from settings
+CAVEMAN = ('CAVEMAN MODE (full) ON: terse fragments, no filler/pleasantries/recaps, keep all facts. Russian too. '
+           'HARD LIMIT: final answer max ~6 short lines (simple question 1-3), no tables/headers/bold sections, no '
+           'recap/intro/caveats, result + next decision only, details only if user asks. Normal style only for code, '
+           'commands, commits, and texts for other people (letters, resumes, docs). Off only if user says stop caveman.')
 
 
 def say(msg): print(msg)
@@ -91,6 +95,8 @@ def main():
                               ('creds_allow.py', f'python3 {CLAUDE / "hooks/creds_allow.py"}', 5)):
         if not (a.limited and needle in FULL_ONLY) and not has_hook(ups, needle):
             ups.append({'hooks': [{'type': 'command', 'command': cmd, 'timeout': timeout}]})
+    if not has_hook(ups, 'CAVEMAN MODE'):  # short answers, both versions
+        ups.append({'hooks': [{'type': 'command', 'command': f"echo '{CAVEMAN}'", 'timeout': 5}]})
     st = hooks.setdefault('Stop', [])  # warms the local Qwen in the background when the chat is long, so the next prompt does not wait for it
     if not a.limited and not has_hook(st, 'prompt_gate.py --warm'):
         st.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/prompt_gate.py"} --warm', 'timeout': 10}]})
