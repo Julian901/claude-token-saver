@@ -59,7 +59,7 @@ Linux or macOS, Python 3.9+, [Claude Code](https://code.claude.com/docs/en/setup
 git clone https://github.com/Julian901/claude-token-saver && cd claude-token-saver
 python3 install.py --dry-run              # see what will change
 python3 install.py --cleanup-legacy       # install and remove hooks of older versions
-python3 install.py --autocompact 40       # optional: auto-compact threshold (default 25% of the context window, all versions)
+python3 install.py --autocompact 300000   # optional: auto-compact window in tokens (default 250000, capped at the model window, all versions)
 ```
 
 Then restart Claude Code. The installer backs up your settings (`*.bak-token-saver`) and is safe to re-run.
