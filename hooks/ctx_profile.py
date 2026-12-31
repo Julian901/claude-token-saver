@@ -2,7 +2,7 @@
 """Context profiles: choose how many tools and skills a NEW session starts with. 0 Claude tokens, stdlib only, fail-open.
 
   full - nothing is turned off
-  slim - page publishing (Artifact), ScheduleWakeup, plugin/skill suggestions are off, a few rarely used skills keep only their name
+  slim - page publishing (Artifact), plugin/skill suggestions are off, a few rarely used skills keep only their name
 
 Claude Code reads the tool list when a session is created, so a switch applies to the next session, not the current one.
 Use: type "ctx slim" as a chat message (UserPromptSubmit hook blocks it, so it costs nothing), then open a new chat,
@@ -14,7 +14,7 @@ from pathlib import Path
 
 SETTINGS = Path.home() / '.claude/settings.json'
 STATE = Path.home() / '.claude/cache/ctx_profile.json'
-SLIM_DENY = ['Artifact', 'ScheduleWakeup', 'mcp__claude-artifacts', 'SearchPlugins', 'SuggestPluginInstall', 'SuggestSkills']
+SLIM_DENY = ['Artifact', 'mcp__claude-artifacts', 'SearchPlugins', 'SuggestPluginInstall', 'SuggestSkills']
 NAME_ONLY = ['artifact-capabilities', 'claude-approvals', 'plugin-authoring', 'eval-builder',
              'anthropic-skills:iphone-widget-builder', 'anthropic-skills:android-widget-builder', 'anthropic-skills:skill-creator']
 PROFILES = {'full': ([], []), 'slim': (SLIM_DENY, NAME_ONLY)}

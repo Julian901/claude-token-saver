@@ -6,12 +6,12 @@
 
 ## slim отключает
 
-- Инструменты `Artifact`, `ScheduleWakeup`, поиск и предложение плагинов и скиллов (около 2 150 токенов в Desktop).
+- Инструменты `Artifact`, поиск и предложение плагинов и скиллов (около 2 150 токенов в Desktop).
 - MCP-сервер claude-artifacts (около 6 000 токенов в Desktop).
 - Описания скиллов (имена остаются): iphone-widget-builder, android-widget-builder, artifact-capabilities,
   claude-approvals, skill-creator, plugin-authoring, eval-builder.
 
-CLI, первый запрос: full 37 193, slim 21 121 (−16 072, −43%). Пункты только для Desktop в этот замер не входят.
+CLI, первый запрос: full 37 193, slim 21 121 (−16 072, −43%). Пункты только для Desktop в этот замер не входят. В замере был отключён и `ScheduleWakeup`; теперь slim его оставляет.
 
 ## MCP в Desktop
 

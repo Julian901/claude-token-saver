@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Install claude-token-saver: the prompt_gate hook, settings, CLAUDE.md rules.
+--limited installs a smaller version: no prompt_gate or local model, no project map, auto memory stays as Claude Code
+ships it, tool profile "slim".
 Idempotent. Backs up every file it changes (*.bak-token-saver). Use --dry-run to preview.
 --cleanup-legacy also removes what older versions installed (route skill, route_guard, RTK and read-once hooks)."""
-import argparse, json, shutil
+import argparse, json, shutil, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -10,6 +12,7 @@ CLAUDE = Path.home() / '.claude'
 MARK_A, MARK_B = '<!-- claude-token-saver:start -->', '<!-- claude-token-saver:end -->'
 LEGACY_CMD = ('route_guard.py', 'rtk hook', 'read-once/')
 OWN_OLD_CMD = ('context_warn.py', 'memory_nudge.py')  # earlier hooks of this project, removed after measurement
+FULL_ONLY = ('prompt_gate.py', 'project_init.py')  # hooks that --limited does not install and removes from settings
 
 
 def say(msg): print(msg)
@@ -42,20 +45,27 @@ def strip_legacy(hooks, env, needles):
             hooks.pop(event)
 
 
+def limited_rules(text):
+    """CLAUDE.md rules without the project map and the Notes memory."""
+    parts = [p for p in text.split('\n## ') if not p.startswith('Project memory')]
+    return '\n'.join(l for l in '\n## '.join(parts).split('\n') if 'project map' not in l)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--autocompact', type=int, metavar='PCT', help='set CLAUDE_AUTOCOMPACT_PCT_OVERRIDE (percent of YOUR context window, see README)')
     ap.add_argument('--cleanup-legacy', action='store_true', help='remove the route skill, route_guard, RTK and read-once hooks of older versions')
     ap.add_argument('--keep-auto-memory', action='store_true', help='leave Claude Code auto memory on')
+    ap.add_argument('--limited', action='store_true', help='smaller version: no local model, project map or Notes memory; tool profile slim')
     a = ap.parse_args(); dry = a.dry_run
 
     say('[1/4] hook files -> ~/.claude/hooks')
-    for src, name in ((HERE / 'hooks/prompt_gate.py', 'prompt_gate.py'), (HERE / 'hooks/test_nudge.py', 'test_nudge.py'),
-                      (HERE / 'hooks/project_init.py', 'project_init.py'),
-                      (HERE / 'hooks/creds_allow.py', 'creds_allow.py'),
-                      (HERE / 'hooks/project_map.py', 'project_map.py'), (HERE / 'hooks/ctx_profile.py', 'ctx_profile.py'),
-                      (HERE / 'scripts/start-qwen.sh', 'start-qwen.sh')):
+    files = ['hooks/test_nudge.py', 'hooks/creds_allow.py', 'hooks/ctx_profile.py']
+    if not a.limited:
+        files += ['hooks/prompt_gate.py', 'hooks/project_init.py', 'hooks/project_map.py', 'scripts/start-qwen.sh']
+    for rel in files:
+        src, name = HERE / rel, Path(rel).name
         say(f'  copy {src.relative_to(HERE)}')
         if not dry:
             (CLAUDE / 'hooks').mkdir(parents=True, exist_ok=True)
@@ -72,20 +82,20 @@ def main():
     except FileNotFoundError:
         s = {}
     hooks, env = s.setdefault('hooks', {}), s.setdefault('env', {})
-    strip_legacy(hooks, env, OWN_OLD_CMD + (LEGACY_CMD if a.cleanup_legacy else ()))
+    strip_legacy(hooks, env, OWN_OLD_CMD + (LEGACY_CMD if a.cleanup_legacy else ()) + (FULL_ONLY if a.limited else ()))
     if a.cleanup_legacy:
         env.pop('READ_ONCE_MODE', None)
     ups = hooks.setdefault('UserPromptSubmit', [])
     for needle, cmd, timeout in (('prompt_gate.py', f'python3 {CLAUDE / "hooks/prompt_gate.py"}', 45),
                               ('test_nudge.py', f'python3 {CLAUDE / "hooks/test_nudge.py"}', 5),
                               ('creds_allow.py', f'python3 {CLAUDE / "hooks/creds_allow.py"}', 5)):
-        if not has_hook(ups, needle):
+        if not (a.limited and needle in FULL_ONLY) and not has_hook(ups, needle):
             ups.append({'hooks': [{'type': 'command', 'command': cmd, 'timeout': timeout}]})
     st = hooks.setdefault('Stop', [])  # warms the local Qwen in the background when the chat is long, so the next prompt does not wait for it
-    if not has_hook(st, 'prompt_gate.py --warm'):
+    if not a.limited and not has_hook(st, 'prompt_gate.py --warm'):
         st.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/prompt_gate.py"} --warm', 'timeout': 10}]})
     ss = hooks.setdefault('SessionStart', [])  # creates/refreshes the project map; prints nothing, Qwen part runs detached
-    if not has_hook(ss, 'project_init.py'):
+    if not a.limited and not has_hook(ss, 'project_init.py'):
         ss.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/project_init.py"}', 'timeout': 15}]})
     for groups, timeout in ((ups, 10), (ss, 10)):  # "ctx full|slim": tool profile for new sessions
         if not has_hook(groups, 'ctx_profile.py'):
@@ -94,7 +104,15 @@ def main():
         env['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'] = str(a.autocompact)
     if not env:
         s.pop('env')
-    if not a.keep_auto_memory:  # ~900 tokens on every call; Notes in the project CLAUDE.md replace it
+    for event in [e for e in hooks if not hooks[e]]:
+        hooks.pop(event)
+    cp = CLAUDE / 'CLAUDE.md'
+    old = cp.read_text() if cp.exists() else ''
+    had_notes = MARK_A in old and '## Project memory' in old.split(MARK_A, 1)[1].split(MARK_B)[0]
+    if a.limited and had_notes and s.get('autoMemoryEnabled') is False:  # set by an earlier full install
+        s.pop('autoMemoryEnabled')
+        say('  auto memory back on')
+    if not a.limited and not a.keep_auto_memory:  # ~900 tokens on every call; Notes in the project CLAUDE.md replace it
         s['autoMemoryEnabled'] = False
         old = sorted(CLAUDE.glob('projects/*/memory/MEMORY.md'))
         if old:
@@ -103,17 +121,24 @@ def main():
                 say(f'    {f.parent}')
     backup(sp, dry)
     write(sp, json.dumps(s, indent=2, ensure_ascii=False), dry)
-    mode = CLAUDE / 'cache/prompt_gate.mode'
-    if not mode.exists():
-        write(mode, 'block\n', dry)
-    qcmd = CLAUDE / 'cache/prompt_gate.qwen_cmd'  # how prompt_gate starts Qwen in the background
-    if not qcmd.exists():
-        write(qcmd, f'{CLAUDE / "hooks/start-qwen.sh"}\n', dry)
+    if a.limited:
+        say('  tool profile: slim')
+        if not dry:
+            sys.path.insert(0, str(HERE / 'hooks'))
+            import ctx_profile
+            ctx_profile.apply('slim')
+    else:
+        mode = CLAUDE / 'cache/prompt_gate.mode'
+        if not mode.exists():
+            write(mode, 'block\n', dry)
+        qcmd = CLAUDE / 'cache/prompt_gate.qwen_cmd'  # how prompt_gate starts Qwen in the background
+        if not qcmd.exists():
+            write(qcmd, f'{CLAUDE / "hooks/start-qwen.sh"}\n', dry)
 
     say('[3/4] ~/.claude/CLAUDE.md (rules between markers)')
-    cp = CLAUDE / 'CLAUDE.md'
     old = cp.read_text() if cp.exists() else ''
-    block = f'{MARK_A}\n{(HERE / "templates/CLAUDE.snippet.md").read_text().strip()}\n{MARK_B}'
+    rules = (HERE / 'templates/CLAUDE.snippet.md').read_text()
+    block = f'{MARK_A}\n{(limited_rules(rules) if a.limited else rules).strip()}\n{MARK_B}'
     if MARK_A in old and MARK_B not in old.split(MARK_A, 1)[1]:
         raise SystemExit(f'{cp}: found {MARK_A} without {MARK_B}. Restore the end marker and run again; the file was not changed.')
     if MARK_A in old:
@@ -125,8 +150,9 @@ def main():
     write(cp, new, dry)
 
     say('[4/4] done. Restart Claude Code.')
-    say('      prompt_gate warms the local Qwen in the background (Stop hook) once the chat is 40k+ tokens and stops it after 10 idle minutes (run scripts/download-qwen.sh once first);')
-    say('      edit ~/.claude/cache/prompt_gate.qwen_cmd to use another start command. Without a working Qwen the hook lets every message through.')
+    if not a.limited:
+        say('      prompt_gate warms the local Qwen in the background (Stop hook) once the chat is 40k+ tokens and stops it after 10 idle minutes (run scripts/download-qwen.sh once first);')
+        say('      edit ~/.claude/cache/prompt_gate.qwen_cmd to use another start command. Without a working Qwen the hook lets every message through.')
     if a.cleanup_legacy:
         old_skill = CLAUDE / 'skills/route'
         say(f'      legacy: hooks removed from settings.json; delete {old_skill}, ~/.config/route, ~/.claude/read-once by hand if present.')

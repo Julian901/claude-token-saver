@@ -37,6 +37,10 @@
 | `scripts/context-audit.py`, `cache-report.py` | Только читают: лишние скиллы / плагины / MCP, кэш и расход по сессиям. |
 | `bench/` | Стенд, чтобы проверять новые идеи на цифрах. |
 
+## Версии
+
+`python3 install.py`: полная. `python3 install.py --limited`: ограниченная, без `prompt_gate` и локальной модели, без карты проекта, без Notes вместо auto memory и без `context-audit.py` / `cache-report.py`; остаются правила `CLAUDE.md`, `test_nudge`, `creds_allow`, `ctx_profile`, профиль `slim`.
+
 ## Установка
 
 Linux или macOS, Python 3.9+, [Claude Code](https://code.claude.com/docs/en/setup).

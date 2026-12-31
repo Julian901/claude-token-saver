@@ -37,6 +37,20 @@ Unofficial project, not affiliated with Anthropic. Savings are in estimated usag
 | `scripts/context-audit.py`, `cache-report.py` | Read-only: unused skills / plugins / MCPs, cache hits and usage per session. |
 | `bench/` | A/B runner to check any new idea on numbers. |
 
+## Versions
+
+| Part | Full (`install.py`) | Limited (`install.py --limited`) |
+|---|---|---|
+| `prompt_gate` + local model | yes | no |
+| Project map | yes | no |
+| Notes instead of auto memory | yes | no |
+| `context-audit.py`, `cache-report.py` | yes | no |
+| `CLAUDE.md` rules | yes | yes, without the map and memory parts |
+| `test_nudge`, `creds_allow`, `ctx_profile` | yes | yes |
+| Tool profile | unchanged (`ctx full\|slim`) | `slim` |
+
+The limited version needs no GPU and downloads nothing. Running `install.py --limited` over a full install removes its extra hooks.
+
 ## Install
 
 Linux or macOS, Python 3.9+, [Claude Code](https://code.claude.com/docs/en/setup).
