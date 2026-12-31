@@ -11,6 +11,8 @@ Usage: python3 scripts/context-audit.py [--days 30]
 import argparse, collections, glob, json, os, re, time
 
 HOME = os.path.expanduser('~')
+SLASH_RE = re.compile(r'<command-name>/([\w.:-]+)</command-name>')
+RUN_RE = re.compile(r'(?:\bpython3?|\bnode|\bbash|\bsh)\s+(?:-\w+\s+)*["\']?[^\s"\';|&]*skills/([\w.-]+)/')
 CL = os.path.join(HOME, '.claude')
 
 
@@ -31,12 +33,16 @@ def frontmatter(path):
 
 
 def usage(days):
-    """Count Skill tool calls and MCP tool calls in recent transcripts."""
+    """Count in how many recent transcripts each skill was used, and MCP tool calls."""
     skills, mcp, since = collections.Counter(), collections.Counter(), time.time() - days * 86400
     for f in glob.glob(os.path.join(CL, 'projects', '*', '*.jsonl')):
         if os.path.getmtime(f) < since:
             continue
+        used = set()  # one session counts once, however many commands touch a skill's scripts
         for line in open(f, errors='ignore'):
+            if '"user"' in line:  # skills started by a slash command never show up as a Skill tool call
+                for n in SLASH_RE.findall(line):
+                    used.update((n, n.split(':')[-1]))
             if '"tool_use"' not in line:
                 continue
             try:
@@ -48,15 +54,44 @@ def usage(days):
                     continue
                 n = b.get('name', '')
                 if n == 'Bash':  # skills that are run as scripts are not invoked via the Skill tool
-                    for m in re.finditer(r'skills/([\w.-]+)/', (b.get('input') or {}).get('command', '')):
-                        skills[m.group(1)] += 1
+                    used.update(RUN_RE.findall((b.get('input') or {}).get('command', '')))
                 elif n == 'Skill':
                     s = (b.get('input') or {}).get('skill', '')
-                    skills[s] += 1
-                    skills[s.split(':')[-1]] += 1
+                    used.update((s, s.split(':')[-1]))
                 elif n.startswith('mcp__'):
                     mcp[n.split('__')[1]] += 1
+        skills.update(used)
     return skills, mcp
+
+
+def session_listing():
+    """Skills and MCP servers the newest chat was given: the only trace of what the Desktop app and claude.ai add."""
+    files = sorted(glob.glob(os.path.join(CL, 'projects', '*', '*.jsonl')), key=os.path.getmtime, reverse=True)
+    for f in files[:10]:
+        skills, mcp = {}, collections.Counter()
+        for line in open(f, errors='ignore'):
+            if '"attachment"' not in line:
+                continue
+            try:
+                a = json.loads(line).get('attachment') or {}
+            except ValueError:
+                continue
+            kind = a.get('type')
+            if kind == 'skill_listing':
+                for block in re.split(r'\n(?=- )', a.get('content') or ''):
+                    m = re.match(r'- ([\w.:-]+?)(?::\s|$)', block.strip())
+                    if m:
+                        skills[m.group(1)] = len(block) // 4
+            elif kind == 'deferred_tools_delta':
+                for n in a.get('addedNames') or []:
+                    if n.startswith('mcp__'):
+                        mcp[n.split('__')[1]] += len(n) // 4
+            elif kind == 'mcp_instructions_delta':
+                for n, block in zip(a.get('addedNames') or [], a.get('addedBlocks') or []):
+                    mcp[n] += len(block) // 4
+        if skills:
+            return skills, mcp
+    return {}, {}
 
 
 def load_json(p):
@@ -116,18 +151,30 @@ def main():
             rows.append((os.path.getsize(p) // 4, 'CLAUDE.md', p.replace(HOME, '~'), -1,
                          'keep short: move rarely needed rules into a skill'))
 
+    listed, servers = session_listing()
+    seen = {r[2] for r in rows if r[1] == 'skill'}
+    plugins = {p.split('@')[0] for p in enabled}
+    for name, tok in listed.items():
+        if name in seen or name.split(':')[0] in plugins or overrides.get(name) in ('off', 'name-only'):
+            continue
+        rows.append((tok, 'app-skill', name, skills_used[name] or skills_used[name.split(':')[-1]],
+                     f'settings.json: "skillOverrides": {{"{name}": "name-only"}}, or turn off in the app'))
+    for name, tok in servers.items():
+        if name not in (cj.get('mcpServers') or {}):
+            rows.append((tok, 'app-mcp', name, mcp_used[name], 'turn off in the app: connectors menu'))
+
     rows.sort(key=lambda r: -r[0])
     print(f'Context audit, usage window: last {days} days. Tokens = chars/4 estimate, paid on EVERY turn (cache-read price).\n')
     unused = 0
     for tok, kind, name, used, how in rows:
-        flag = 'always on' if used < 0 else (f'used {used}x' if used else 'UNUSED')
+        flag = 'always on' if used < 0 else ((f'used in {used} chats' if 'skill' in kind or kind == 'plugin' else f'used {used}x') if used else 'UNUSED')
         print(f'{tok:>6} tok  {kind:<9} {name}  [{flag}]')
         if used == 0:
             unused += tok
             print(f'            -> {how}')
     print(f'\nRemovable with no behaviour change (never used): ~{unused} tok per turn.')
-    print('Not visible to this script: skills/connectors supplied by the desktop app or claude.ai '
-          '(turn them off in the app settings / connectors menu) and built-in tools.')
+    print('app-* rows come from the newest chat. Not visible to this script: built-in tools and full schemas of '
+          'tools loaded up front.')
 
 
 if __name__ == '__main__':

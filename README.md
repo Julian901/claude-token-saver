@@ -30,7 +30,7 @@ Unofficial project, not affiliated with Anthropic. Savings are in estimated usag
 | `hooks/prompt_gate.py` | Chat is 50k+ tokens and the new message is an unrelated task: stops it (0 model tokens) and suggests `/clear`. Prefix `!!` to send anyway. A local Qwen decides (95–98% right on 42 examples) and runs only for the check. |
 | `templates/CLAUDE.snippet.md` | Rules: batch tool calls, no re-read after edit, targeted search, no tests unless asked, strict project-memory gate. |
 | `hooks/test_nudge.py` | Short reminder about tests when your message says "verify", "make sure" and the like. Effect not proven yet. |
-| `hooks/creds_allow.py` | Message with a login, password or key: tells Claude you gave it on purpose, so it uses it from chat instead of asking for a file or a rotation. A preference, not a permission change: built-in limits (e.g. typing passwords into browser fields) stay. The secret remains in the transcript as plain text. Off: `echo off > ~/.claude/cache/creds_allow.mode`. |
+| `hooks/creds_allow.py` | A message that says to act without asking ("send it without asking", "отправь сам"): tells Claude this is consent for the actions it names. Message with a login, password or key: tells Claude you gave it on purpose, so it uses it from chat instead of asking for a file or a rotation. A preference, not a permission change: built-in limits (e.g. typing passwords into browser fields) stay. The secret remains in the transcript as plain text. Off: `echo off > ~/.claude/cache/creds_allow.mode`. |
 | `hooks/project_init.py`, `project_map.py` | Keeps a project map (files and their function/class names) in the project's `CLAUDE.md`: −23% projected cost of finding a place in unfamiliar code ([measurement](docs/benchmark-memory.md)). |
 | Auto memory off, Notes only | The installer sets `autoMemoryEnabled: false` (~900 tokens less on every call); durable facts go to `## Notes` in the project `CLAUDE.md`. Keep it with `--keep-auto-memory`. |
 | caveman style (optional) | Short answers ([caveman](https://github.com/JuliusBrussee/caveman)): −32% units on explanatory answers, same quality. |
@@ -59,7 +59,7 @@ Linux or macOS, Python 3.9+, [Claude Code](https://code.claude.com/docs/en/setup
 git clone https://github.com/Julian901/claude-token-saver && cd claude-token-saver
 python3 install.py --dry-run              # see what will change
 python3 install.py --cleanup-legacy       # install and remove hooks of older versions
-python3 install.py --autocompact 40       # optional: earlier auto-compact
+python3 install.py --autocompact 40       # optional: auto-compact threshold (default 25% of the context window, all versions)
 ```
 
 Then restart Claude Code. The installer backs up your settings (`*.bak-token-saver`) and is safe to re-run.

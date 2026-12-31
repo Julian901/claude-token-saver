@@ -17,7 +17,7 @@ A Qwen you started yourself is never touched. Everything is logged to ~/.claude/
 (appended, trimmed at 2 MB). Start command: env PROMPT_GATE_QWEN_CMD or ~/.claude/cache/prompt_gate.qwen_cmd (default ~/qwen4/start-qwen.sh);
 the hook starts it light (CTX=16384, NO_MMPROJ=1: text only, GPU_LAYERS=8: ~3 GB of VRAM), start-qwen.sh run by hand keeps the full setup.
 """
-import http.client, json, os, signal, socket, subprocess, sys, time
+import fcntl, http.client, json, os, signal, socket, subprocess, sys, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -163,10 +163,24 @@ def log_event(event, **kw):
         pass
 
 
+HOLD = CACHE / 'qwen.hold'  # youtube_digest holds a lock on it while running: it needs the whole GPU
+
+
+def gpu_held():
+    try:
+        with open(HOLD) as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # released on close
+        return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+
+
 def start_qwen(port=None):
     """Start the local Qwen detached (light profile: small context, no vision, few GPU layers); returns the Popen (or None if there is no start command)."""
     cmd = qwen_cmd()
-    if not cmd:
+    if not cmd or gpu_held():
         return None
     CACHE.mkdir(parents=True, exist_ok=True)
     lp = CACHE / 'qwen-server.log'

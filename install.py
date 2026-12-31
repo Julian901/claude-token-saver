@@ -54,7 +54,7 @@ def limited_rules(text):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dry-run', action='store_true')
-    ap.add_argument('--autocompact', type=int, metavar='PCT', help='set CLAUDE_AUTOCOMPACT_PCT_OVERRIDE (percent of YOUR context window, see README)')
+    ap.add_argument('--autocompact', type=int, metavar='PCT', help='CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, percent of YOUR context window (default 25; a value you already set is kept)')
     ap.add_argument('--cleanup-legacy', action='store_true', help='remove the route skill, route_guard, RTK and read-once hooks of older versions')
     ap.add_argument('--keep-auto-memory', action='store_true', help='leave Claude Code auto memory on')
     ap.add_argument('--limited', action='store_true', help='smaller version: no local model, project map or Notes memory; tool profile slim')
@@ -102,6 +102,8 @@ def main():
             groups.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/ctx_profile.py"}', 'timeout': timeout}]})
     if a.autocompact:
         env['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'] = str(a.autocompact)
+    else:
+        env.setdefault('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', '25')
     if not env:
         s.pop('env')
     for event in [e for e in hooks if not hooks[e]]:
