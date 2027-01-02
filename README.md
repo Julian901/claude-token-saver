@@ -71,7 +71,7 @@ Then restart Claude Code. The installer backs up your settings (`*.bak-token-sav
 Argus is Qwen3.5-4B (Q4_K_M) served by llama.cpp. It does two jobs: decides whether a message starts a new task, and writes the one-line summary in the project map (the rest of the map is built by code). NVIDIA GPU with ~3 GB of free VRAM, ~3.5 GB of disk; tested on RTX 4070 12 GB.
 
 ```bash
-scripts/download-small.sh    # Qwen3.5-4B and llama.cpp into ~/qwen-small, sha256 checked
+scripts/download-small.sh    # Qwen3.5-4B, its LoRA and llama.cpp into ~/qwen-small, sha256 checked
 python3 install.py           # connects it (a start command of your own is kept)
 ```
 
@@ -81,11 +81,11 @@ Accuracy on 160 real message pairs of one user, 39 of them new tasks:
 
 | Model | New tasks found | False alarms |
 |---|---|---|
-| Argus as shipped (no fine-tuning) | 23 | 17 |
-| Argus with a LoRA trained on that user's chats | 33 | 6 |
+| Argus as shipped (with its LoRA) | 33 | 6 |
+| Qwen3.5-4B without the LoRA | 23 | 17 |
 | Qwen4-35B (previous default) | 20 | 9 |
 
-The LoRA is **not shipped**, because it is trained on private chats. A file at `~/qwen-small/gate-lora.gguf` is loaded automatically (`LOGIT_BIAS` sets its threshold correction).
+The LoRA ([release argus-v1](https://github.com/Julian901/claude-token-saver/releases/tag/argus-v1), 85 MB) was trained on the chats of that same user and published by their decision; accuracy on other people's chats is not measured. A file already at `~/qwen-small/gate-lora.gguf` is kept (set `LOGIT_BIAS` to its own threshold correction). Installed before the LoRA was published: run both commands again.
 
 Qwen4-35B still works: run `scripts/download-qwen.sh` (~57 GB), then write the path of `scripts/start-qwen.sh` into `~/.claude/cache/prompt_gate.qwen_cmd`.
 

@@ -49,7 +49,7 @@ python3 install.py --autocompact 300000   # по желанию: окно авт
 
 ### Локальная модель Argus (только полная версия, нужна NVIDIA GPU)
 Проверено на RTX 4070 (12 ГБ), ~3,5 ГБ диска, ~3 ГБ видеопамяти.
-- Модель: [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF), ревизия `e87f176479d0855a907a41277aca2f8ee7a09523`, файл `Q4_K_M`. Рантайм llama.cpp **b13146**, CUDA 12.8 для Linux x64.
+- Модель: [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF), ревизия `e87f176479d0855a907a41277aca2f8ee7a09523`, файл `Q4_K_M`. Рантайм llama.cpp **b13146**, CUDA 12.8 для Linux x64. LoRA `gate-lora.gguf` из [релиза argus-v1](https://github.com/Julian901/claude-token-saver/releases/tag/argus-v1), поправка порога `--logit-bias 19969+1.6` (переменная `LOGIT_BIAS`).
 ```bash
 scripts/download-small.sh    # качает всё в ~/qwen-small, докачка и sha256 включены
 scripts/start-small.sh       # ручной запуск llama-server на 127.0.0.1:18742 (по желанию)

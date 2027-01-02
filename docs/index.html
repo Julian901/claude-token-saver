@@ -260,8 +260,8 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 56px; text-align: ce
     </div>
   </figure>
   <p class="lead">
-    <span lang="en"><b>What you get on a fresh install is the untrained base:</b> 23 found, 17 false alarms. The trained weights were made from one person's private chats and are not published. The prompt and hooks around the model were left as they were, so the chart shows the model alone.</span>
-    <span lang="ru"><b>При обычной установке работает необученная основа:</b> 23 найдено, 17 ложных. Обученные веса сделаны на личной переписке одного человека и не опубликованы. Промпт и хуки вокруг модели не менялись, так что на графике только вклад самой модели.</span>
+    <span lang="en"><b>A fresh install gets the trained model:</b> 33 found, 6 false alarms. The <a href="https://github.com/Julian901/claude-token-saver/releases/tag/argus-v1">adapter</a> was trained on one person's chats; accuracy on other people's chats is not measured. The prompt and hooks around the model were left as they were, so the chart shows the model alone.</span>
+    <span lang="ru"><b>При обычной установке ставится обученная модель:</b> 33 найдено, 6 ложных. <a href="https://github.com/Julian901/claude-token-saver/releases/tag/argus-v1">Адаптер</a> обучен на переписке одного человека; на чужих чатах точность не мерили. Промпт и хуки вокруг модели не менялись, так что на графике только вклад самой модели.</span>
   </p>
 </section>
 
@@ -291,8 +291,8 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 56px; text-align: ce
       <p lang="en">Claude marked pairs of messages from real chats as a new task or a continuation.</p>
       <p lang="ru">Claude пометил пары сообщений из живых чатов: новая задача или продолжение.</p></div>
     <div>
-      <ul lang="en"><li>160 pairs were set aside for the final check and never trained on.</li><li>Only 88 real examples of a new task remained for training and tuning.</li><li>Data and weights stayed on the PC.</li></ul>
-      <ul lang="ru"><li>160 пар отложены на финальную проверку, на них не учили.</li><li>Настоящих примеров новой задачи для обучения и подбора осталось всего 88.</li><li>Данные и веса не покидали компьютер.</li></ul>
+      <ul lang="en"><li>160 pairs were set aside for the final check and never trained on.</li><li>Only 88 real examples of a new task remained for training and tuning.</li><li>The messages stayed on the PC; only the adapter is published.</li></ul>
+      <ul lang="ru"><li>160 пар отложены на финальную проверку, на них не учили.</li><li>Настоящих примеров новой задачи для обучения и подбора осталось всего 88.</li><li>Переписка не покидала компьютер; опубликован только адаптер.</li></ul>
       <div class="lesson"><b><span lang="en">Lesson learned</span><span lang="ru">Чему научились</span></b><span lang="en">The limit was the number of real examples, not computing power.</span><span lang="ru">Упирались в число настоящих примеров, а не в мощность.</span></div>
     </div>
   </div>

@@ -60,7 +60,7 @@ python3 install.py --autocompact 300000   # по желанию: окно авт
 Argus это Qwen3.5-4B (Q4_K_M) на llama.cpp. Две задачи: решить, новая ли это задача, и написать одну фразу о проекте в карту (остальную карту строит код). Видеокарта NVIDIA с ~3 ГБ свободной видеопамяти, ~3,5 ГБ диска; проверено на RTX 4070 12 ГБ.
 
 ```bash
-scripts/download-small.sh    # Qwen3.5-4B и llama.cpp в ~/qwen-small, с проверкой sha256
+scripts/download-small.sh    # Qwen3.5-4B, её LoRA и llama.cpp в ~/qwen-small, с проверкой sha256
 python3 install.py           # подключает её (свою команду запуска не трогает)
 ```
 
@@ -70,11 +70,11 @@ python3 install.py           # подключает её (свою команд�
 
 | Модель | Найдено новых задач | Ложные срабатывания |
 |---|---|---|
-| Argus из репозитория (без дообучения) | 23 | 17 |
-| Argus с LoRA, обученной на чатах этого пользователя | 33 | 6 |
+| Argus из репозитория (с LoRA) | 33 | 6 |
+| Qwen3.5-4B без LoRA | 23 | 17 |
 | Qwen4-35B (прежняя) | 20 | 9 |
 
-LoRA в репозиторий **не входит**: обучена на личной переписке. Файл `~/qwen-small/gate-lora.gguf` подхватывается сам (`LOGIT_BIAS` задаёт поправку порога).
+LoRA ([релиз argus-v1](https://github.com/Julian901/claude-token-saver/releases/tag/argus-v1), 85 МБ) обучена на переписке того же пользователя и опубликована по его решению; на чужих чатах точность не мерили. Уже лежащий `~/qwen-small/gate-lora.gguf` не заменяется (его поправку порога задаёт `LOGIT_BIAS`). Ставили до публикации LoRA: выполните обе команды ещё раз.
 
 Qwen4-35B по-прежнему работает: `scripts/download-qwen.sh` (~57 ГБ), затем путь к `scripts/start-qwen.sh` записать в `~/.claude/cache/prompt_gate.qwen_cmd`.
 
