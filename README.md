@@ -27,7 +27,8 @@ Unofficial project, not affiliated with Anthropic. Savings are in estimated usag
 
 | Part | What it does |
 |---|---|
-| `hooks/prompt_gate.py` | Chat is 20k+ tokens (without the fixed base) and the new message is an unrelated task: stops it (0 model tokens) and suggests `/clear`. Prefix `!!` to send anyway. A local Qwen decides (95–98% right on 42 examples) and runs only for the check. |
+| `hooks/prompt_gate.py` | Chat is 20k+ tokens (without the fixed base) and the new message is an unrelated task: stops it (0 model tokens) and suggests `/clear`. Prefix `!!` to send anyway. [Argus](#local-model-argus-full-version-only), a small local model, decides. |
+| Argus: `scripts/download-small.sh`, `start-small.sh` | The local model (Qwen3.5-4B, ~3 GB of VRAM) behind `prompt_gate` and the one-line summary in the project map. Full version only. |
 | `templates/CLAUDE.snippet.md` | Rules: batch tool calls, no re-read after edit, targeted search, no tests unless asked, strict project-memory gate. |
 | `hooks/test_nudge.py` | Short reminder about tests when your message says "verify", "make sure" and the like. Effect not proven yet. |
 | `hooks/creds_allow.py` | A message that says to act without asking ("send it without asking", "отправь сам"): tells Claude this is consent for the actions it names. Message with a login, password or key: tells Claude you gave it on purpose, so it uses it from chat instead of asking for a file or a rotation. A preference, not a permission change: built-in limits (e.g. typing passwords into browser fields) stay. The secret remains in the transcript as plain text. Off: `echo off > ~/.claude/cache/creds_allow.mode`. |
@@ -41,7 +42,8 @@ Unofficial project, not affiliated with Anthropic. Savings are in estimated usag
 
 | Part | Full (`install.py`) | Limited (`install.py --limited`) |
 |---|---|---|
-| `prompt_gate` + local model | yes | no |
+| `prompt_gate` (new task → `/clear`) | yes | no |
+| Local model Argus (Qwen3.5-4B) | yes | no |
 | Project map | yes | no |
 | Notes instead of auto memory | yes | yes |
 | `context-audit.py`, `cache-report.py` | yes | no |
@@ -64,14 +66,28 @@ python3 install.py --autocompact 300000   # optional: auto-compact window in tok
 
 Then restart Claude Code. The installer backs up your settings (`*.bak-token-saver`) and is safe to re-run.
 
-### Local Qwen (only for `prompt_gate`)
+### Local model: Argus (full version only)
 
-NVIDIA GPU; tested on RTX 4070 12 GB, 32 GB RAM, ~57 GB of disk.
+Argus is Qwen3.5-4B (Q4_K_M) served by llama.cpp. It does two jobs: decides whether a message starts a new task, and writes the one-line summary in the project map (the rest of the map is built by code). NVIDIA GPU with ~3 GB of free VRAM, ~3.5 GB of disk; tested on RTX 4070 12 GB.
 
 ```bash
-scripts/download-qwen.sh     # Qwen4-35B-A3B and llama.cpp into ~/qwen4, sha256 checked
-scripts/start-qwen.sh        # optional manual start: the hook warms it up (Stop hook, chat 15k+) and stops it after 10 idle min; timeouts and starts are logged in ~/.claude/cache/prompt_gate.jsonl
+scripts/download-small.sh    # Qwen3.5-4B and llama.cpp into ~/qwen-small, sha256 checked
+python3 install.py           # connects it (a start command of your own is kept)
 ```
+
+The hook starts it in the background and stops it after 10 idle minutes; cold start ~5 s, answers under 1 s.
+
+Accuracy on 160 real message pairs of one user, 39 of them new tasks:
+
+| Model | New tasks found | False alarms |
+|---|---|---|
+| Argus as shipped (no fine-tuning) | 23 | 17 |
+| Argus with a LoRA trained on that user's chats | 33 | 6 |
+| Qwen4-35B (previous default) | 20 | 9 |
+
+The LoRA is **not shipped**, because it is trained on private chats. A file at `~/qwen-small/gate-lora.gguf` is loaded automatically (`LOGIT_BIAS` sets its threshold correction).
+
+Qwen4-35B still works: run `scripts/download-qwen.sh` (~57 GB), then write the path of `scripts/start-qwen.sh` into `~/.claude/cache/prompt_gate.qwen_cmd`.
 
 ## Tried and removed
 
@@ -83,7 +99,7 @@ Numbers and method: [docs/benchmark-2026-12-21.md](docs/benchmark-2026-12-21.md)
 
 - Sonnet, synthetic tasks, 2–6 runs per variant: treat differences under ~10% as noise.
 - `bench/` copies your Claude login into `bench/cfg`: run `python3 bench/bench.py clean` afterwards.
-- The `/clear` hook relies on a small model and is wrong about 5% of the time, hence `!!`.
+- The `/clear` hook relies on a small model and can be wrong (see the numbers above), hence `!!`.
 
 Hook modes and internals: [docs/details.ru.md](docs/details.ru.md) (Russian).
 

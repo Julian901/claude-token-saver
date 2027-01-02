@@ -3,7 +3,7 @@
 --limited installs a smaller version: no prompt_gate or local model, no project map, tool profile "slim".
 Idempotent. Backs up every file it changes (*.bak-token-saver). Use --dry-run to preview.
 --cleanup-legacy also removes what older versions installed (route skill, route_guard, RTK and read-once hooks)."""
-import argparse, json, shutil, sys
+import argparse, json, os, shutil, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -65,7 +65,7 @@ def main():
     say('[1/4] hook files -> ~/.claude/hooks')
     files = ['hooks/test_nudge.py', 'hooks/creds_allow.py', 'hooks/ctx_profile.py']
     if not a.limited:
-        files += ['hooks/prompt_gate.py', 'hooks/project_init.py', 'hooks/project_map.py', 'scripts/start-qwen.sh']
+        files += ['hooks/prompt_gate.py', 'hooks/project_init.py', 'hooks/project_map.py', 'scripts/start-small.sh']
     for rel in files:
         src, name = HERE / rel, Path(rel).name
         say(f'  copy {src.relative_to(HERE)}')
@@ -135,9 +135,20 @@ def main():
         mode = CLAUDE / 'cache/prompt_gate.mode'
         if not mode.exists():
             write(mode, 'block\n', dry)
-        qcmd = CLAUDE / 'cache/prompt_gate.qwen_cmd'  # how prompt_gate starts Qwen in the background
-        if not qcmd.exists():
-            write(qcmd, f'{CLAUDE / "hooks/start-qwen.sh"}\n', dry)
+        qcmd = CLAUDE / 'cache/prompt_gate.qwen_cmd'  # how prompt_gate starts the local model in the background
+        start = f'{CLAUDE / "hooks/start-small.sh"}\n'
+        cur = qcmd.read_text().strip() if qcmd.exists() else ''
+        if not cur:
+            write(qcmd, start, dry)
+        elif cur == str(CLAUDE / 'hooks/start-qwen.sh'):  # earlier default (Qwen4): switch only once Argus is downloaded
+            home = Path(os.environ.get('SMALL_HOME') or Path.home() / 'qwen-small')
+            if (home / 'Qwen3.5-4B-Q4_K_M.gguf').exists():
+                backup(qcmd, dry)
+                write(qcmd, start, dry)
+            else:
+                say('  Qwen4 stays connected: run scripts/download-small.sh, then install.py again to switch to Argus.')
+        elif cur != start.strip():
+            say(f'  own start command kept: {cur}')
 
     say('[3/4] ~/.claude/CLAUDE.md (rules between markers)')
     old = cp.read_text() if cp.exists() else ''
@@ -155,8 +166,8 @@ def main():
 
     say('[4/4] done. Restart Claude Code.')
     if not a.limited:
-        say('      prompt_gate warms the local Qwen in the background (Stop hook) once the chat is 15k+ tokens and stops it after 10 idle minutes (run scripts/download-qwen.sh once first);')
-        say('      edit ~/.claude/cache/prompt_gate.qwen_cmd to use another start command. Without a working Qwen the hook lets every message through.')
+        say('      prompt_gate warms the local model (Argus) in the background once the chat is 15k+ tokens and stops it after 10 idle minutes (run scripts/download-small.sh once first);')
+        say('      edit ~/.claude/cache/prompt_gate.qwen_cmd to use another start command. Without a working model the hook lets every message through.')
     if a.cleanup_legacy:
         old_skill = CLAUDE / 'skills/route'
         say(f'      legacy: hooks removed from settings.json; delete {old_skill}, ~/.config/route, ~/.claude/read-once by hand if present.')
