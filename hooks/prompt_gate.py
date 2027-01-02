@@ -3,14 +3,14 @@
 continues the current one. Fail-open: any error/timeout/server down = allow.
 Measured 2026-12-21: editing the previous message instead of sending a follow-up saves ~0, so FOLLOWUP is not flagged;
 a long chat is what costs (~0.1 x context per model call), so NEW is flagged only when the CHAT part of the context >= PROMPT_GATE_MIN_CTX
-tokens (default 50000). Chat = last call's context minus the first call of the session (system prompt + tools + CLAUDE.md, which /clear
+tokens (default 20000). Chat = last call's context minus the first call of the session (system prompt + tools + CLAUDE.md, which /clear
 does not free); after /compact it is the compact_boundary postTokens, not the stale pre-compact usage.  `block` costs 0 model tokens; start the prompt with `!!` to send anyway.
 Qwen is only needed for prompts with context >= PROMPT_GATE_MIN_CTX and >= 20 chars. Loading a 50+ GB model can take 25-30 s
 when the page cache is cold, so it is WARMED UP instead of started on demand:
-  * `prompt_gate.py --warm` is the Stop hook: when the chat is >= PROMPT_GATE_WARM_CTX tokens (default 40000) it starts Qwen detached
+  * `prompt_gate.py --warm` is the Stop hook: when the chat is >= PROMPT_GATE_WARM_CTX tokens (default 15000) it starts Qwen detached
     (no waiting), so it is up by the time you type the next prompt;
   * a detached watcher (`--watch PID`) stops Qwen after PROMPT_GATE_IDLE seconds (default 600) without a prompt/Stop;
-  * if Qwen is still not up after PROMPT_GATE_START_WAIT seconds (default 25) the prompt passes unchecked and Qwen is NOT killed:
+  * if Qwen is still not up after PROMPT_GATE_START_WAIT seconds (default 60) the prompt passes unchecked and Qwen is NOT killed:
     it keeps loading, so the next prompt gets a verdict.
 A Qwen you started yourself is never touched. Everything is logged to ~/.claude/cache/prompt_gate.jsonl as {"event": ...}
 (warm_start, warm_stop, timeout, start_failed); verdict lines have no "event" key. Server log: ~/.claude/cache/qwen-server.log
@@ -23,7 +23,12 @@ from pathlib import Path
 HOME = Path.home()
 CACHE = HOME / '.claude/cache'
 PORT = 18742  # preferred; if something else holds it, a free one is picked and remembered in STATE
-TIMEOUT = 8  # hook timeout in settings must be larger
+TIMEOUT = 20  # per request; START_WAIT + TIMEOUT must stay below the hook timeout in settings
+START_WAIT = 60  # cold start alone takes 23-30 s
+MIN_CTX = 20000  # chat part of the context (without the fixed base)
+WARM_CTX = 15000
+# injected by the app or by other agents, not typed by the user: never judge or block these
+SERVICE = ('<agent-message', '<side-sessions-event', '<ci-monitor-event', '<task-notification', '<system-reminder')
 MIN_PRIOR = 1  # need at least this many earlier user prompts to judge
 
 SYS = """You classify a developer's NEW message to a coding assistant relative to the PREVIOUS one.
@@ -313,7 +318,7 @@ def classify(ctx):
             if proc is None:
                 return None, cold
             register(proc)
-        wait = int(os.environ.get('PROMPT_GATE_START_WAIT', 25))
+        wait = int(os.environ.get('PROMPT_GATE_START_WAIT', START_WAIT))
         if not wait_up(proc, wait):
             alive = proc.poll() is None if proc else True
             log_event('timeout' if alive else 'start_failed', waited_s=round(time.time() - t0, 1), warm=bool(st),
@@ -329,7 +334,7 @@ def warm():
         return
     data = json.load(sys.stdin)
     users, _, ctx_tok, _ = read_transcript(data.get('transcript_path', ''))
-    if len(users) < MIN_PRIOR or ctx_tok < int(os.environ.get('PROMPT_GATE_WARM_CTX', 40000)):
+    if len(users) < MIN_PRIOR or ctx_tok < int(os.environ.get('PROMPT_GATE_WARM_CTX', WARM_CTX)):
         return
     if qwen_up() or read_state():
         touch_state()
@@ -347,7 +352,7 @@ def main():
         return
     data = json.load(sys.stdin)
     prompt = (data.get('prompt') or '').strip()
-    if not prompt or prompt.startswith(('/', '!!')):
+    if not prompt or prompt.startswith(('/', '!!') + SERVICE):
         return
     users, last_asst, ctx_tok, base_tok = read_transcript(data.get('transcript_path', ''))
     # transcript may already contain the current prompt; drop it
@@ -356,16 +361,19 @@ def main():
     if len(users) < MIN_PRIOR:
         return
     prev = users[-1][0][:700]
-    if ctx_tok < int(os.environ.get('PROMPT_GATE_MIN_CTX', 50000)) or len(prompt) < 20:
+    if ctx_tok < int(os.environ.get('PROMPT_GATE_MIN_CTX', MIN_CTX)) or len(prompt) < 20:
         return  # small context (clearing saves little) or a short reply ("ok", "да, делай"): no need to wake Qwen
     ctx = (f"PREVIOUS user message:\n{prev}\n\nAssistant's last reply (truncated):\n{last_asst[:400]}\n\n"
            f"NEW user message:\n{prompt[:700]}")
     t0 = time.time()
     try:
         verdict, cold = classify(ctx)
-    except Exception:
-        return
-    if verdict is None:
+        reason = 'qwen not available'
+    except Exception as e:
+        verdict, cold, reason = None, None, type(e).__name__
+    if verdict is None:  # fail open, but say so: a silent pass looks like "not a new task"
+        log_event('unchecked', reason=reason, ctx_tok=ctx_tok)
+        print(json.dumps({'systemMessage': 'prompt-gate: Qwen не ответил, это сообщение не проверено на новую задачу'}, ensure_ascii=False))
         return
     ms = int((time.time() - t0) * 1000)
     approx_tok = ctx_tok
@@ -373,7 +381,7 @@ def main():
     with open(CACHE / 'prompt_gate.jsonl', 'a', encoding='utf-8') as f:
         f.write(json.dumps({'ts': time.time(), 'mode': m, 'verdict': verdict, 'ms': ms, 'ctx_tok': approx_tok, 'base_tok': base_tok,
                             'cold': cold, 'prev': prev[:200], 'new': prompt[:2000]}, ensure_ascii=False) + '\n')
-    min_ctx = int(os.environ.get('PROMPT_GATE_MIN_CTX', 50000))
+    min_ctx = int(os.environ.get('PROMPT_GATE_MIN_CTX', MIN_CTX))
     if verdict != 'NEW' or approx_tok < min_ctx:
         return
     tip = f'новая задача, а в чате уже ~{approx_tok // 1000}k токенов (+~{base_tok // 1000}k базовых; каждый ход перечитывает их) → лучше /clear или новый чат'

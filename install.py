@@ -88,7 +88,7 @@ def main():
     if a.cleanup_legacy:
         env.pop('READ_ONCE_MODE', None)
     ups = hooks.setdefault('UserPromptSubmit', [])
-    for needle, cmd, timeout in (('prompt_gate.py', f'python3 {CLAUDE / "hooks/prompt_gate.py"}', 45),
+    for needle, cmd, timeout in (('prompt_gate.py', f'python3 {CLAUDE / "hooks/prompt_gate.py"}', 90),
                               ('test_nudge.py', f'python3 {CLAUDE / "hooks/test_nudge.py"}', 5),
                               ('creds_allow.py', f'python3 {CLAUDE / "hooks/creds_allow.py"}', 5)):
         if not (a.limited and needle in FULL_ONLY) and not has_hook(ups, needle):
@@ -155,7 +155,7 @@ def main():
 
     say('[4/4] done. Restart Claude Code.')
     if not a.limited:
-        say('      prompt_gate warms the local Qwen in the background (Stop hook) once the chat is 40k+ tokens and stops it after 10 idle minutes (run scripts/download-qwen.sh once first);')
+        say('      prompt_gate warms the local Qwen in the background (Stop hook) once the chat is 15k+ tokens and stops it after 10 idle minutes (run scripts/download-qwen.sh once first);')
         say('      edit ~/.claude/cache/prompt_gate.qwen_cmd to use another start command. Without a working Qwen the hook lets every message through.')
     if a.cleanup_legacy:
         old_skill = CLAUDE / 'skills/route'

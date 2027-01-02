@@ -27,7 +27,7 @@ Unofficial project, not affiliated with Anthropic. Savings are in estimated usag
 
 | Part | What it does |
 |---|---|
-| `hooks/prompt_gate.py` | Chat is 50k+ tokens and the new message is an unrelated task: stops it (0 model tokens) and suggests `/clear`. Prefix `!!` to send anyway. A local Qwen decides (95–98% right on 42 examples) and runs only for the check. |
+| `hooks/prompt_gate.py` | Chat is 20k+ tokens (without the fixed base) and the new message is an unrelated task: stops it (0 model tokens) and suggests `/clear`. Prefix `!!` to send anyway. A local Qwen decides (95–98% right on 42 examples) and runs only for the check. |
 | `templates/CLAUDE.snippet.md` | Rules: batch tool calls, no re-read after edit, targeted search, no tests unless asked, strict project-memory gate. |
 | `hooks/test_nudge.py` | Short reminder about tests when your message says "verify", "make sure" and the like. Effect not proven yet. |
 | `hooks/creds_allow.py` | A message that says to act without asking ("send it without asking", "отправь сам"): tells Claude this is consent for the actions it names. Message with a login, password or key: tells Claude you gave it on purpose, so it uses it from chat instead of asking for a file or a rotation. A preference, not a permission change: built-in limits (e.g. typing passwords into browser fields) stay. The secret remains in the transcript as plain text. Off: `echo off > ~/.claude/cache/creds_allow.mode`. |
@@ -70,7 +70,7 @@ NVIDIA GPU; tested on RTX 4070 12 GB, 32 GB RAM, ~57 GB of disk.
 
 ```bash
 scripts/download-qwen.sh     # Qwen4-35B-A3B and llama.cpp into ~/qwen4, sha256 checked
-scripts/start-qwen.sh        # optional manual start: the hook warms it up (Stop hook, chat 40k+) and stops it after 10 idle min; timeouts and starts are logged in ~/.claude/cache/prompt_gate.jsonl
+scripts/start-qwen.sh        # optional manual start: the hook warms it up (Stop hook, chat 15k+) and stops it after 10 idle min; timeouts and starts are logged in ~/.claude/cache/prompt_gate.jsonl
 ```
 
 ## Tried and removed
