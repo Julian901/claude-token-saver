@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>claude-token-saver: spend less of your Claude Code limit</title>
+<meta name="description" content="Claude Code hooks that save usage limit, measured with and without. Includes Argus, a small local model.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+/* Direction: a research note set in italic Garamond on warm paper; ink is the only accent; numbers carry the page. */
+:root {
+  --bg: #faf9f6; --panel: #f1efe8; --ink: #17191c; --muted: #5f5f59; --line: #dcd9d0;
+  --bar-1: #d9d6ca; --bar-2: #8a8c87; --bar-3: #17191c;
+  --serif: "EB Garamond", "Cormorant Garamond", Georgia, serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+body { background: var(--bg); color: var(--ink); font: italic 400 19px/1.6 var(--serif); -webkit-font-smoothing: antialiased; }
+html[lang="en"] body [lang="ru"], html[lang="ru"] body [lang="en"] { display: none !important; }
+a { color: inherit; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.skip { position: absolute; left: -999px; } .skip:focus { left: 16px; top: 16px; background: var(--bg); padding: 8px 12px; z-index: 5; }
+.wrap { max-width: 880px; margin: 0 auto; padding: 0 24px; }
+section { padding: clamp(56px, 8vw, 112px) 0; border-top: 1px solid var(--line); }
+h1, h2, h3 { font-weight: 400; text-wrap: balance; }
+h1 { font-size: clamp(44px, 8vw, 76px); line-height: 1.05; letter-spacing: -.02em; }
+h2 { font-size: clamp(32px, 5vw, 46px); line-height: 1.12; letter-spacing: -.015em; text-align: center; }
+h3 { font-size: 28px; line-height: 1.2; }
+.lead { max-width: 60ch; margin: 16px auto 0; text-align: center; color: var(--muted); font-size: 21px; text-wrap: pretty; }
+code, pre { font-family: var(--mono); font-style: normal; font-size: .72em; }
+
+.lang { position: absolute; top: 16px; right: 16px; min-width: 56px; min-height: 44px; background: none; border: 1px solid var(--line); font: italic 18px var(--serif); color: var(--ink); cursor: pointer; }
+.hero { text-align: center; padding: 64px 0 56px; border: 0; }
+.mark { width: 56px; height: 56px; margin-bottom: 8px; }
+.hero .lead { color: var(--ink); }
+.cta { display: flex; flex-wrap: wrap; gap: 8px 32px; justify-content: center; align-items: center; margin-top: 28px; }
+.btn { display: inline-flex; align-items: center; min-height: 48px; padding: 0 32px; background: var(--ink); color: var(--bg); text-decoration: none; border: 1px solid var(--ink); }
+.cta .plain { display: inline-flex; align-items: center; min-height: 44px; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 56px; text-align: center; }
+.stats > div { border-top: 1px solid var(--line); padding-top: 16px; }
+.stats b { display: block; font-weight: 400; font-size: 40px; line-height: 1.2; font-variant-numeric: lining-nums; }
+.stats p { color: var(--muted); font-size: 17px; line-height: 1.5; }
+
+figure { margin-top: 48px; }
+figcaption { text-align: center; color: var(--muted); }
+.chart { display: grid; gap: 16px 32px; margin-top: 24px; }
+.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.plot { display: flex; align-items: flex-end; justify-content: center; gap: 12px; height: 220px; border-bottom: 1px solid var(--line); }
+.bar { position: relative; width: 100%; max-width: 56px; height: calc(var(--v) * 1%); background: var(--bar-1); border-radius: 4px 4px 0 0; }
+.bar.b2 { background: var(--bar-2); } .bar.b3 { background: var(--bar-3); }
+.bar span { position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); white-space: nowrap; font-size: 17px; }
+.bar::after { content: attr(data-tip-en); position: absolute; left: 50%; bottom: calc(100% + 30px); transform: translateX(-50%); width: max-content; max-width: 180px; background: var(--ink); color: var(--bg); padding: 6px 10px; font-size: 15px; line-height: 1.35; text-align: center; opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 2; }
+html[lang="ru"] .bar::after { content: attr(data-tip-ru); }
+.bar:focus-visible::after { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .bar:hover::after { opacity: 1; } .btn:hover { background: var(--bg); color: var(--ink); } .tab:hover { border-color: var(--ink); } }
+.btn:active, .tab:active, .lang:active, .copy:active { transform: translateY(1px); }
+.cap { padding-top: 12px; text-align: center; line-height: 1.35; }
+.cap small { display: block; color: var(--muted); font-size: 16px; }
+.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 24px; margin-top: 24px; font-size: 16px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; background: var(--bar-1); }
+.legend .b2 { background: var(--bar-2); } .legend .b3 { background: var(--bar-3); }
+
+dl.rows { margin-top: 48px; }
+dl.rows > div { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 4px 32px; padding: 16px 0; border-top: 1px solid var(--line); }
+dl.rows dt { font-size: 22px; line-height: 1.35; }
+dl.rows dd { color: var(--muted); }
+.scroll { overflow-x: auto; margin-top: 48px; }
+table { width: 100%; border-collapse: collapse; font-size: 18px; line-height: 1.45; }
+th, td { text-align: left; padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 400; color: var(--muted); }
+
+.tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 40px; }
+.tab { background: var(--bg); color: var(--ink); border: 1px solid var(--line); padding: 12px 6px; font: italic 20px/1.25 var(--serif); cursor: pointer; }
+.tab small { display: block; font-size: 15px; color: var(--muted); }
+.tab[aria-selected="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tab[aria-selected="true"] small { color: var(--bar-1); }
+.panel { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 40px; margin-top: 32px; padding-top: 32px; border-top: 1px solid var(--line); }
+.js .panel[hidden] { display: none; }
+.panel > div > p { margin-top: 12px; }
+.panel ul { padding-left: 20px; } .panel li { margin-bottom: 12px; }
+.lesson { background: var(--panel); border-left: 2px solid var(--ink); padding: 12px 16px; margin-top: 20px; }
+.lesson b { display: block; font-weight: 400; font-size: 15px; color: var(--muted); }
+.panel table { margin-top: 20px; font-size: 17px; }
+.panel .set td:last-child { font-family: var(--mono); font-style: normal; font-size: 13px; overflow-wrap: anywhere; }
+
+.code { position: relative; margin-top: 24px; }
+pre { background: var(--panel); padding: 20px; overflow-x: auto; font-size: 14px; line-height: 1.8; }
+.copy { position: absolute; top: 8px; right: 8px; min-height: 44px; padding: 0 16px; background: var(--bg); border: 1px solid var(--line); font: italic 17px var(--serif); color: var(--ink); cursor: pointer; }
+footer { border-top: 1px solid var(--line); padding: 40px 0 56px; text-align: center; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .stats { grid-template-columns: 1fr; gap: 16px; margin-top: 32px; }
+  .hero { padding-top: 72px; }
+  .cols-3 { grid-template-columns: 1fr; gap: 56px; }
+  .cols-2.keep { grid-template-columns: 1fr; gap: 56px; }
+  .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel { grid-template-columns: minmax(0, 1fr); }
+  dl.rows > div { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<button class="lang" type="button" id="lang" aria-label="Switch language / Сменить язык">RU</button>
+
+<main id="main" class="wrap">
+<header class="hero">
+  <svg class="mark" viewBox="0 0 56 56" aria-hidden="true"><path d="M4 4h48v10H4zM4 23h32v10H4zM4 42h16v10H4z" fill="#17191c"/></svg>
+  <h1>claude-token-saver</h1>
+  <p class="lead">
+    <span lang="en">Claude Code hooks that spend less of your usage limit. Only measures that survived a with-and-without test stayed in.</span>
+    <span lang="ru">Хуки для Claude Code, которые меньше расходуют лимит. Остались только меры, прошедшие замер «с этим и без».</span>
+  </p>
+  <div class="cta">
+    <a class="btn" href="#install"><span lang="en">Install</span><span lang="ru">Установить</span></a>
+    <a class="plain" href="#made"><span lang="en">How the model was made</span><span lang="ru">Как делали модель</span></a>
+  </div>
+  <div class="stats">
+    <div><b>−32%</b><p lang="en">usage units on explanatory answers with short-answer style, same quality</p><p lang="ru">единиц расхода на пояснительных ответах в коротком стиле, качество то же</p></div>
+    <div><b>−23%</b><p lang="en">projected cost of finding a place in unfamiliar code with the project map</p><p lang="ru">расчётной цены поиска места в незнакомом коде с картой проекта</p></div>
+    <div><b>−43%</b><p lang="en">tokens in the first request with the <code>slim</code> tool profile (CLI)</p><p lang="ru">токенов в первом запросе с профилем инструментов <code>slim</code> (CLI)</p></div>
+  </div>
+</header>
+
+<section id="savings">
+  <h2><span lang="en">Where the savings come from</span><span lang="ru">Откуда берётся экономия</span></h2>
+  <p class="lead">
+    <span lang="en">Each pair is its own test. Bars are relative to the run without the measure; the percentages do not add up.</span>
+    <span lang="ru">Каждая пара это отдельный замер. Высота относительно прогона без этой меры; проценты не складываются.</span>
+  </p>
+  <figure>
+    <div class="chart cols-3">
+      <div>
+        <div class="plot">
+          <div class="bar" style="--v:84" tabindex="0" data-tip-en="without: 26.4k units" data-tip-ru="без: 26,4 тыс. единиц"><span>26.4k</span></div>
+          <div class="bar b3" style="--v:57.3" tabindex="0" data-tip-en="with: 18.0k units" data-tip-ru="с мерой: 18,0 тыс. единиц"><span>18.0k</span></div>
+        </div>
+        <p class="cap"><span lang="en">Short answers</span><span lang="ru">Короткие ответы</span><small lang="en">units per explanatory answer</small><small lang="ru">единиц на пояснительный ответ</small></p>
+      </div>
+      <div>
+        <div class="plot">
+          <div class="bar" style="--v:84" tabindex="0" data-tip-en="without: 119k units per task" data-tip-ru="без: 119 тыс. единиц на задачу"><span>119k</span></div>
+          <div class="bar b3" style="--v:64.2" tabindex="0" data-tip-en="with: 91k units per task" data-tip-ru="с картой: 91 тыс. единиц на задачу"><span>91k</span></div>
+        </div>
+        <p class="cap"><span lang="en">Project map</span><span lang="ru">Карта проекта</span><small lang="en">projected units per task</small><small lang="ru">расчётные единицы на задачу</small></p>
+      </div>
+      <div>
+        <div class="plot">
+          <div class="bar" style="--v:84" tabindex="0" data-tip-en="full: 37,193 tokens" data-tip-ru="full: 37 193 токена"><span>37.2k</span></div>
+          <div class="bar b3" style="--v:47.7" tabindex="0" data-tip-en="slim: 21,121 tokens" data-tip-ru="slim: 21 121 токен"><span>21.1k</span></div>
+        </div>
+        <p class="cap"><span lang="en">Slim profile</span><span lang="ru">Профиль slim</span><small lang="en">tokens in the first request</small><small lang="ru">токенов в первом запросе</small></p>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i></i><span lang="en">without</span><span lang="ru">без меры</span></span>
+      <span><i class="b3"></i><span lang="en">with</span><span lang="ru">с мерой</span></span>
+    </div>
+  </figure>
+  <p class="lead">
+    <span lang="en">The biggest lever is a clean chat. Every model call re-reads the context at about a tenth of its size: about 3.3k units per turn at 35k, about 20k at 200k. So when a new task arrives in a long chat, the hook stops it and suggests <code>/clear</code>.</span>
+    <span lang="ru">Самый большой рычаг это чистый чат. Каждый вызов модели перечитывает контекст примерно за десятую часть его размера: около 3,3 тыс. единиц за ход при 35k, около 20 тыс. при 200k. Поэтому новую задачу в длинном чате хук останавливает и советует <code>/clear</code>.</span>
+  </p>
+</section>
+
+<section id="inside">
+  <h2><span lang="en">What is inside</span><span lang="ru">Что входит</span></h2>
+  <dl class="rows">
+    <div><dt lang="en">New task → /clear</dt><dt lang="ru">Новая задача → /clear</dt>
+      <dd lang="en">Past 20k tokens of chat, an unrelated message is stopped before the model sees it. Start it with <code>!!</code> to send anyway.</dd>
+      <dd lang="ru">Если чат длиннее 20k токенов, несвязанное сообщение не доходит до модели. <code>!!</code> в начале отправляет как есть.</dd></div>
+    <div><dt>Argus</dt>
+      <dd lang="en">A small local model that decides whether the task is new and writes one line about the project. Nothing leaves your PC.</dd>
+      <dd lang="ru">Маленькая локальная модель: решает, новая ли задача, и пишет одну фразу о проекте. Текст не покидает компьютер.</dd></div>
+    <div><dt lang="en">Project map</dt><dt lang="ru">Карта проекта</dt>
+      <dd lang="en">Files with their function and class names in the project's <code>CLAUDE.md</code>, built by code.</dd>
+      <dd lang="ru">Файлы и имена их функций и классов в <code>CLAUDE.md</code> проекта, строится кодом.</dd></div>
+    <div><dt lang="en">Notes, not auto memory</dt><dt lang="ru">Notes вместо auto memory</dt>
+      <dd lang="en">About 900 tokens less on every call; durable facts go to <code>## Notes</code>.</dd>
+      <dd lang="ru">Примерно на 900 токенов меньше в каждом вызове; долгоживущие факты идут в <code>## Notes</code>.</dd></div>
+    <div><dt lang="en">Rules and short answers</dt><dt lang="ru">Правила и короткие ответы</dt>
+      <dd lang="en">Batch tool calls, no re-reading after an edit, no tests unless asked, short answers in the caveman style.</dd>
+      <dd lang="ru">Объединять вызовы, не перечитывать после правки, тесты только по просьбе, короткие ответы в стиле caveman.</dd></div>
+    <div><dt lang="en">Audit scripts</dt><dt lang="ru">Скрипты проверки</dt>
+      <dd lang="en">Read-only reports on unused skills and servers, cache hits and usage per session.</dd>
+      <dd lang="ru">Только читают: лишние скиллы и серверы, попадания в кэш, расход по сессиям.</dd></div>
+    <div><dt lang="en">Test reminder</dt><dt lang="ru">Напоминание о тестах</dt>
+      <dd lang="en">A short note when your message asks to verify something. Effect not proven yet.</dd>
+      <dd lang="ru">Короткая приписка, когда в сообщении просят что-то проверить. Эффект пока не доказан.</dd></div>
+    <div><dt lang="en">Consent and credentials</dt><dt lang="ru">Согласие и доступы</dt>
+      <dd lang="en">Tells Claude that “send it without asking” is consent, and that a password you typed was given on purpose. It stays in the transcript as plain text.</dd>
+      <dd lang="ru">Сообщает Claude, что «отправь без вопросов» это согласие, а присланный пароль дан намеренно. Пароль остаётся в истории чата открытым текстом.</dd></div>
+    <div><dt lang="en">Test bench</dt><dt lang="ru">Стенд замеров</dt>
+      <dd lang="en"><code>bench/</code> runs any new idea with and without, and compares the numbers.</dd>
+      <dd lang="ru"><code>bench/</code> прогоняет новую идею с ней и без неё и сравнивает цифры.</dd></div>
+  </dl>
+  <div class="scroll">
+    <table>
+      <thead><tr>
+        <th scope="col"><span lang="en">Part</span><span lang="ru">Часть</span></th>
+        <th scope="col">Full</th><th scope="col">Limited</th>
+      </tr></thead>
+      <tbody>
+        <tr><td><span lang="en">New task hook and Argus</span><span lang="ru">Хук новой задачи и Argus</span></td><td><span lang="en">yes</span><span lang="ru">да</span></td><td><span lang="en">no</span><span lang="ru">нет</span></td></tr>
+        <tr><td><span lang="en">Project map, audit scripts</span><span lang="ru">Карта проекта, скрипты проверки</span></td><td><span lang="en">yes</span><span lang="ru">да</span></td><td><span lang="en">no</span><span lang="ru">нет</span></td></tr>
+        <tr><td><span lang="en">Notes, rules, short answers</span><span lang="ru">Notes, правила, короткие ответы</span></td><td><span lang="en">yes</span><span lang="ru">да</span></td><td><span lang="en">yes</span><span lang="ru">да</span></td></tr>
+        <tr><td><span lang="en">Test reminder, consent hook, tool profile switch</span><span lang="ru">Напоминание о тестах, согласие, профили инструментов</span></td><td><span lang="en">yes</span><span lang="ru">да</span></td><td><span lang="en">yes</span><span lang="ru">да</span></td></tr>
+        <tr><td><span lang="en">Tool profile after install</span><span lang="ru">Профиль инструментов после установки</span></td><td><span lang="en">unchanged</span><span lang="ru">не меняется</span></td><td><code>slim</code></td></tr>
+        <tr><td><span lang="en">GPU and downloads</span><span lang="ru">Видеокарта и загрузки</span></td><td>NVIDIA, ~3.5 GB</td><td><span lang="en">none</span><span lang="ru">не нужны</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="argus">
+  <h2>Argus</h2>
+  <p class="lead">
+    <span lang="en">A Qwen3.5-4B with two jobs. It replaced Qwen4-35B in this project.</span>
+    <span lang="ru">Qwen3.5-4B с двумя задачами. Заменила в этом проекте Qwen4-35B.</span>
+  </p>
+  <div class="stats">
+    <div><b>2.7 GB</b><p lang="en">of video memory</p><p lang="ru">видеопамяти (2,7 ГБ)</p></div>
+    <div><b>0.15–0.4 s</b><p lang="en">per verdict; 4.3 s from a cold start (RTX 4070)</p><p lang="ru">на вердикт; 4,3 с с холодного старта (RTX 4070)</p></div>
+    <div><b>0.4–1.1 s</b><p lang="en">for a project summary, against 2.6–5.9 s with Qwen4 on 14 projects</p><p lang="ru">на фразу о проекте против 2,6–5,9 с у Qwen4 на 14 проектах</p></div>
+  </div>
+  <figure>
+    <figcaption>
+      <span lang="en">160 real message pairs never used in training: 39 new tasks, 121 continuations</span>
+      <span lang="ru">160 живых пар сообщений, не участвовавших в обучении: 39 новых задач, 121 продолжение</span>
+    </figcaption>
+    <div class="chart cols-2 keep">
+      <div>
+        <div class="plot" style="margin-top:24px">
+          <div class="bar b2" style="--v:43" tabindex="0" data-tip-en="Qwen4-35B: 20 of 39" data-tip-ru="Qwen4-35B: 20 из 39"><span>20</span></div>
+          <div class="bar" style="--v:49.5" tabindex="0" data-tip-en="base, no training: 23 of 39" data-tip-ru="основа без обучения: 23 из 39"><span>23</span></div>
+          <div class="bar b3" style="--v:66.7" tabindex="0" data-tip-en="with LoRA: 31 of 39" data-tip-ru="с LoRA: 31 из 39"><span>31</span></div>
+          <div class="bar b3" style="--v:71" tabindex="0" data-tip-en="LoRA and threshold: 33 of 39" data-tip-ru="LoRA и порог: 33 из 39"><span>33</span></div>
+        </div>
+        <p class="cap"><span lang="en">New tasks found</span><span lang="ru">Найдено новых задач</span><small lang="en">higher is better</small><small lang="ru">больше лучше</small></p>
+      </div>
+      <div>
+        <div class="plot" style="margin-top:24px">
+          <div class="bar b2" style="--v:38" tabindex="0" data-tip-en="Qwen4-35B: 9 false alarms" data-tip-ru="Qwen4-35B: 9 ложных"><span>9</span></div>
+          <div class="bar" style="--v:71" tabindex="0" data-tip-en="base, no training: 17 false alarms" data-tip-ru="основа без обучения: 17 ложных"><span>17</span></div>
+          <div class="bar b3" style="--v:17" tabindex="0" data-tip-en="with LoRA: 4 false alarms" data-tip-ru="с LoRA: 4 ложных"><span>4</span></div>
+          <div class="bar b3" style="--v:25" tabindex="0" data-tip-en="LoRA and threshold: 6 false alarms" data-tip-ru="LoRA и порог: 6 ложных"><span>6</span></div>
+        </div>
+        <p class="cap"><span lang="en">False alarms</span><span lang="ru">Ложные срабатывания</span><small lang="en">lower is better</small><small lang="ru">меньше лучше</small></p>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="b2"></i>Qwen4-35B</span>
+      <span><i></i><span lang="en">Qwen3.5-4B, untrained</span><span lang="ru">Qwen3.5-4B без обучения</span></span>
+      <span><i class="b3"></i><span lang="en">trained: LoRA, then LoRA with threshold</span><span lang="ru">обученная: LoRA, затем LoRA с порогом</span></span>
+    </div>
+  </figure>
+  <p class="lead">
+    <span lang="en"><b>What you get on a fresh install is the untrained base:</b> 23 found, 17 false alarms. The trained weights were made from one person's private chats and are not published. The prompt and hooks around the model were left as they were, so the chart shows the model alone.</span>
+    <span lang="ru"><b>При обычной установке работает необученная основа:</b> 23 найдено, 17 ложных. Обученные веса сделаны на личной переписке одного человека и не опубликованы. Промпт и хуки вокруг модели не менялись, так что на графике только вклад самой модели.</span>
+  </p>
+</section>
+
+<section id="made">
+  <h2><span lang="en">Six stages from Qwen to Argus</span><span lang="ru">Шесть этапов от Qwen до Argus</span></h2>
+  <div class="tabs" role="tablist" aria-label="Stages">
+    <button class="tab" role="tab" id="t1" aria-controls="p1" aria-selected="true">01<br>Qwen3.5<small lang="en">the base</small><small lang="ru">основа</small></button>
+    <button class="tab" role="tab" id="t2" aria-controls="p2" aria-selected="false">02<br><span lang="en">Teacher</span><span lang="ru">Учитель</span><small lang="en">labels</small><small lang="ru">разметка</small></button>
+    <button class="tab" role="tab" id="t3" aria-controls="p3" aria-selected="false">03<br>Synth<small lang="en">more new tasks</small><small lang="ru">больше новых</small></button>
+    <button class="tab" role="tab" id="t4" aria-controls="p4" aria-selected="false">04<br>LoRA<small lang="en">fine-tune</small><small lang="ru">дообучение</small></button>
+    <button class="tab" role="tab" id="t5" aria-controls="p5" aria-selected="false">05<br><span lang="en">Threshold</span><span lang="ru">Порог</span><small lang="en">one number</small><small lang="ru">одно число</small></button>
+    <button class="tab" role="tab" id="t6" aria-controls="p6" aria-selected="false">06<br><span lang="en">Serve</span><span lang="ru">Запуск</span><small lang="en">4-bit</small><small lang="ru">4 бита</small></button>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p1" aria-labelledby="t1">
+    <div><h3><span lang="en">Start from a small open model</span><span lang="ru">Взять маленькую открытую модель</span></h3>
+      <p lang="en">Four small models got the same prompt first. None passed untrained, and moving the threshold alone did not help.</p>
+      <p lang="ru">Сначала четыре маленькие модели получили тот же промпт. Без обучения не прошла ни одна, и сдвиг порога не помогал.</p></div>
+    <div><table>
+      <thead><tr><th scope="col"><span lang="en">Model</span><span lang="ru">Модель</span></th><th scope="col"><span lang="en">Found of 39</span><span lang="ru">Найдено из 39</span></th><th scope="col"><span lang="en">False alarms</span><span lang="ru">Ложные</span></th></tr></thead>
+      <tbody><tr><td>Qwen3.5-2B</td><td>38</td><td>63</td></tr><tr><td>Qwen3.5-4B</td><td>23</td><td>17</td></tr><tr><td>gemma-4-E2B</td><td>34</td><td>45</td></tr><tr><td>granite-4.2-3b</td><td>8</td><td>3</td></tr></tbody>
+    </table></div>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p2" aria-labelledby="t2">
+    <div><h3><span lang="en">A larger model labels the data</span><span lang="ru">Большая модель размечает данные</span></h3>
+      <p lang="en">Claude marked pairs of messages from real chats as a new task or a continuation.</p>
+      <p lang="ru">Claude пометил пары сообщений из живых чатов: новая задача или продолжение.</p></div>
+    <div>
+      <ul lang="en"><li>160 pairs were set aside for the final check and never trained on.</li><li>Only 88 real examples of a new task remained for training and tuning.</li><li>Data and weights stayed on the PC.</li></ul>
+      <ul lang="ru"><li>160 пар отложены на финальную проверку, на них не учили.</li><li>Настоящих примеров новой задачи для обучения и подбора осталось всего 88.</li><li>Данные и веса не покидали компьютер.</li></ul>
+      <div class="lesson"><b><span lang="en">Lesson learned</span><span lang="ru">Чему научились</span></b><span lang="en">The limit was the number of real examples, not computing power.</span><span lang="ru">Упирались в число настоящих примеров, а не в мощность.</span></div>
+    </div>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p3" aria-labelledby="t3">
+    <div><h3><span lang="en">Make more new-task examples</span><span lang="ru">Добавить примеры новой задачи</span></h3>
+      <p lang="en">The first message of one task was pasted into an unrelated chat, which makes a certain “new task”.</p>
+      <p lang="ru">Первое сообщение одной задачи вставляли в чужой чат: получается заведомо «новая задача».</p></div>
+    <div>
+      <ul lang="en"><li>Three amounts were tried: 100, 260 and 600.</li><li>260 did best on the tuning set.</li></ul>
+      <ul lang="ru"><li>Пробовали три объёма: 100, 260 и 600.</li><li>Лучше всего на подборочной части показали себя 260.</li></ul>
+    </div>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p4" aria-labelledby="t4">
+    <div><h3><span lang="en">Fine-tune with LoRA on one RTX 4070</span><span lang="ru">Дообучить LoRA на одной RTX 4070</span></h3>
+      <p lang="en">The best run found 16 of 25 new tasks with 3 false alarms on the tuning set, up from 21 false alarms before training.</p>
+      <p lang="ru">Лучший прогон на подборочной части нашёл 16 из 25 новых задач при 3 ложных; до обучения ложных было 21.</p></div>
+    <div>
+      <div class="lesson"><b><span lang="en">Lesson learned</span><span lang="ru">Чему научились</span></b><span lang="en">Qwen3.5's linear-attention layers eat video memory in training. Dropping the vision part and keeping embeddings out of float32 made it fit in 12 GB.</span><span lang="ru">Слои линейного внимания Qwen3.5 при обучении прожорливы. Помогло убрать зрительную часть и не переводить эмбеддинги в float32: уместилось в 12 ГБ.</span></div>
+      <table class="set"><tbody>
+        <tr><td>LoRA</td><td>r=16, alpha=32, dropout=0.05</td></tr>
+        <tr><td><span lang="en">precision</span><span lang="ru">точность</span></td><td>4-bit NF4 (QLoRA)</td></tr>
+        <tr><td><span lang="en">optimizer</span><span lang="ru">оптимизатор</span></td><td>AdamW, lr 1e-4, cosine</td></tr>
+        <tr><td><span lang="en">batch</span><span lang="ru">батч</span></td><td>2 × 4 accumulation</td></tr>
+        <tr><td><span lang="en">epochs</span><span lang="ru">эпохи</span></td><td>3 (epoch 2 kept)</td></tr>
+      </tbody></table>
+    </div>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p5" aria-labelledby="t5">
+    <div><h3><span lang="en">Nudge the decision threshold</span><span lang="ru">Подвинуть порог решения</span></h3>
+      <p lang="en">A logit bias of +1.6 towards “NEW”: 31 → 33 found, 4 → 6 false alarms.</p>
+      <p lang="ru">Поправка +1,6 в пользу ответа «NEW»: найдено 31 → 33, ложных 4 → 6.</p></div>
+    <div>
+      <div class="lesson"><b><span lang="en">A caveat</span><span lang="ru">Оговорка</span></b><span lang="en">The number was picked while looking at a second set of 42 hand-written examples, so the score there is optimistic: 14 of 14 new tasks with it, 13 without.</span><span lang="ru">Число подбирали с оглядкой на второй набор из 42 рукописных примеров, поэтому результат на нём завышен: с поправкой 14 из 14 новых задач, без неё 13.</span></div>
+      <table class="set"><tbody><tr><td><span lang="en">server flag</span><span lang="ru">флаг сервера</span></td><td>--logit-bias 19969+1.6</td></tr></tbody></table>
+    </div>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p6" aria-labelledby="t6">
+    <div><h3><span lang="en">Run it with llama.cpp</span><span lang="ru">Запустить на llama.cpp</span></h3>
+      <p lang="en">The 4-bit base plus an 85 MB adapter. Part of the layers stays on the CPU to fit under 3 GB.</p>
+      <p lang="ru">4-битная основа и адаптер на 85 МБ. Часть слоёв остаётся на процессоре, чтобы уложиться в 3 ГБ.</p></div>
+    <div><table class="set"><tbody>
+      <tr><td><span lang="en">model</span><span lang="ru">модель</span></td><td>Qwen3.5-4B-Q4_K_M.gguf</td></tr>
+      <tr><td><span lang="en">runtime</span><span lang="ru">сервер</span></td><td>llama.cpp b13146, CUDA 12.8</td></tr>
+      <tr><td><span lang="en">context</span><span lang="ru">контекст</span></td><td>-c 4096</td></tr>
+      <tr><td><span lang="en">GPU layers</span><span lang="ru">слои на GPU</span></td><td>-ngl 28</td></tr>
+      <tr><td><span lang="en">batch</span><span lang="ru">батч</span></td><td>-b 512 -ub 128</td></tr>
+    </tbody></table></div>
+  </div>
+  <p class="lead">
+    <span lang="en">Not done: refusal removal, tool routing, GRPO. A one-word verdict and a one-line summary call no tools and take no multi-step actions.</span>
+    <span lang="ru">Не делали: снятие отказов, маршрутизацию инструментов, GRPO. Вердикт из одного слова и одна фраза не вызывают инструментов и не идут в несколько шагов.</span>
+  </p>
+</section>
+
+<section id="removed">
+  <h2><span lang="en">Tried and removed</span><span lang="ru">Проверили и убрали</span></h2>
+  <dl class="rows">
+    <div><dt lang="en">Delegating reading to a local model</dt><dt lang="ru">Чтение через локальную модель</dt><dd lang="en">From −11% to +22% depending on the task.</dd><dd lang="ru">От −11% до +22% в зависимости от задачи.</dd></div>
+    <div><dt>RTK</dt><dd lang="en">Compressing command output cost 42% more on noisy commands.</dd><dd lang="ru">Сжатие вывода команд на шумных командах стоило на 42% дороже.</dd></div>
+    <div><dt>read-once</dt><dd lang="en">Blocking repeated reads cost 24% more in the read, edit, read loop.</dd><dd lang="ru">Блокировка повторных чтений в цикле «прочитал, поправил, прочитал» стоила на 24% дороже.</dd></div>
+    <div><dt lang="en">Chat size warning</dt><dt lang="ru">Предупреждение о размере чата</dt><dd lang="en">Fired once in its whole life.</dd><dd lang="ru">Сработало один раз за всё время.</dd></div>
+  </dl>
+</section>
+
+<section id="install">
+  <h2><span lang="en">Install</span><span lang="ru">Установка</span></h2>
+  <p class="lead"><span lang="en">Linux or macOS, Claude Code, Python 3.9+. The model needs Linux x64 and an NVIDIA GPU.</span><span lang="ru">Linux или macOS, Claude Code, Python 3.9+. Для модели нужны Linux x64 и видеокарта NVIDIA.</span></p>
+  <div class="code"><pre id="cmd">git clone https://github.com/Julian901/claude-token-saver
+cd claude-token-saver
+python3 install.py --dry-run
+scripts/download-small.sh
+python3 install.py</pre><button class="copy" type="button" id="copy"><span lang="en">Copy</span><span lang="ru">Копировать</span></button></div>
+  <p class="lead"><span lang="en">No GPU: <code>python3 install.py --limited</code>.</span><span lang="ru">Без видеокарты: <code>python3 install.py --limited</code>.</span></p>
+  <p class="lead">
+    <span lang="en">Limits: measured on Sonnet with synthetic tasks, 2–6 runs per variant, so treat differences under 10% as noise. Model figures come from one person's chats.</span>
+    <span lang="ru">Ограничения: замеры на Sonnet, синтетические задачи, 2–6 прогонов на вариант, поэтому разницу меньше 10% считайте шумом. Цифры модели получены на чатах одного человека.</span>
+  </p>
+</section>
+</main>
+
+<footer class="wrap">
+  <a href="https://github.com/Julian901/claude-token-saver">GitHub</a> · MIT ·
+  <span lang="en">unofficial, not affiliated with Anthropic</span><span lang="ru">неофициальный проект, не связан с Anthropic</span>
+</footer>
+
+<script>
+(() => {
+  const root = document.documentElement, langBtn = document.getElementById('lang');
+  const setLang = l => { root.lang = l; langBtn.textContent = l === 'en' ? 'RU' : 'EN'; };
+  let saved; try { saved = localStorage.getItem('lang'); } catch (e) {}
+  setLang(saved || (navigator.language.startsWith('ru') ? 'ru' : 'en'));
+  langBtn.onclick = () => { const l = root.lang === 'en' ? 'ru' : 'en'; setLang(l); try { localStorage.setItem('lang', l); } catch (e) {} };
+
+  root.classList.add('js');
+  const tabs = [...document.querySelectorAll('.tab')];
+  const select = tab => tabs.forEach(t => {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+  });
+  tabs.forEach((t, i) => {
+    t.onclick = () => select(t);
+    t.onkeydown = e => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (step) { const next = tabs[(i + step + tabs.length) % tabs.length]; select(next); next.focus(); }
+    };
+  });
+  select(tabs[0]);
+
+  document.getElementById('copy').onclick = async e => {
+    const b = e.currentTarget, html = b.innerHTML;
+    try { await navigator.clipboard.writeText(document.getElementById('cmd').textContent); b.textContent = '✓'; }
+    catch (err) { b.textContent = '✗'; }
+    setTimeout(() => { b.innerHTML = html; }, 1500);
+  };
+})();
+</script>
+</body>
+</html>
