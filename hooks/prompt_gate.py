@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit hook: ask local Qwen whether the new prompt starts a NEW unrelated task (-> /clear) or
+"""UserPromptSubmit hook: ask the local model (Argus) whether the new prompt starts a NEW unrelated task (-> /clear) or
 continues the current one. Fail-open: any error/timeout/server down = allow.
 Measured 2026-12-21: editing the previous message instead of sending a follow-up saves ~0, so FOLLOWUP is not flagged;
 a long chat is what costs (~0.1 x context per model call), so NEW is flagged only when the CHAT part of the context >= PROMPT_GATE_MIN_CTX
@@ -8,8 +8,8 @@ does not free); after /compact it is the compact_boundary postTokens, not the st
 The model is needed for prompts with context >= PROMPT_GATE_MIN_CTX and >= 20 chars. It is NOT kept in memory: every check starts
 its own server on a free port, asks once and stops it, so no VRAM is held between prompts (2-5 s per check with Argus).
 If it is not up after PROMPT_GATE_START_WAIT seconds (default 60) the prompt passes unchecked. Everything is logged to ~/.claude/cache/prompt_gate.jsonl as {"event": ...}
-(timeout, start_failed); verdict lines have no "event" key. Server log: ~/.claude/cache/qwen-server.log
-(appended, trimmed at 2 MB). Start command: env PROMPT_GATE_QWEN_CMD or ~/.claude/cache/prompt_gate.qwen_cmd (default ~/qwen4/start-qwen.sh);
+(timeout, start_failed); verdict lines have no "event" key. Server log: ~/.claude/cache/model-server.log
+(appended, trimmed at 2 MB). Start command: env PROMPT_GATE_MODEL_CMD or ~/.claude/cache/prompt_gate.model_cmd (default ~/qwen4/start-qwen.sh);
 the hook starts it light (CTX=16384, NO_MMPROJ=1: text only, GPU_LAYERS=8: ~3 GB of VRAM), start-qwen.sh run by hand keeps the full setup.
 """
 import fcntl, http.client, json, os, signal, socket, subprocess, sys, time
@@ -110,7 +110,7 @@ def _http(method, path, body=None, timeout=8, port=None):
 
 def ask(prompt_txt, port=None):
     body = {
-        'model': 'qwen4-local',
+        'model': 'argus-local',
         'messages': [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': prompt_txt}],
         'max_tokens': 8, 'temperature': 0,
         'chat_template_kwargs': {'enable_thinking': False, 'reasoning_effort': 'off'},
@@ -124,20 +124,23 @@ def ask(prompt_txt, port=None):
     return 'CONTINUE'
 
 
-def qwen_up(port=None):
+def model_up(port=None):
     try:
         return _http('GET', '/health', timeout=0.7, port=port)[0] == 200
     except Exception:
         return False
 
 
-def qwen_cmd():
-    c = os.environ.get('PROMPT_GATE_QWEN_CMD')
+def model_cmd():
+    c = os.environ.get('PROMPT_GATE_MODEL_CMD')
     if not c:
-        try:
-            c = (CACHE / 'prompt_gate.qwen_cmd').read_text().strip()
-        except Exception:
-            c = ''
+        for name in ('prompt_gate.model_cmd', 'prompt_gate.qwen_cmd'):  # the second: installs made before the rename
+            try:
+                c = (CACHE / name).read_text().strip()
+            except Exception:
+                c = ''
+            if c:
+                break
     if not c:
         sh = HOME / 'qwen4/start-qwen.sh'
         c = str(sh) if sh.exists() else ''
@@ -167,16 +170,16 @@ def gpu_held():
         return False
 
 
-def start_qwen(port=None):
-    """Start the local Qwen detached (light profile: small context, no vision, few GPU layers); returns the Popen (or None if there is no start command)."""
-    cmd = qwen_cmd()
+def start_model(port=None):
+    """Start the local model detached (light profile: small context, no vision, few GPU layers); returns the Popen (or None if there is no start command)."""
+    cmd = model_cmd()
     if not cmd or gpu_held():
         return None
     CACHE.mkdir(parents=True, exist_ok=True)
-    lp = CACHE / 'qwen-server.log'
+    lp = CACHE / 'model-server.log'
     try:
         if lp.stat().st_size > 2_000_000:
-            lp.replace(CACHE / 'qwen-server.log.1')
+            lp.replace(CACHE / 'model-server.log.1')
     except OSError:
         pass
     log = open(lp, 'a')
@@ -187,14 +190,14 @@ def start_qwen(port=None):
     env.setdefault('NO_MMPROJ', '1')
     env.setdefault('GPU_LAYERS', '8')  # a one-word verdict does not need the whole GPU
     port = port or pick_port()
-    env['QWEN_PORT'] = str(port)
+    env['MODEL_PORT'] = env['QWEN_PORT'] = str(port)  # QWEN_PORT: start scripts written before the rename
     proc = subprocess.Popen(['bash', '-c', 'exec ' + cmd], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             start_new_session=True, env=env)
     proc.port = port
     return proc
 
 
-def stop_qwen(proc):
+def stop_model(proc):
     """Terminate and wait, so the VRAM is free by the time the hook returns."""
     try:
         proc.terminate()  # launch.py / llama-server free the VRAM on SIGTERM
@@ -209,7 +212,7 @@ def wait_up(proc, seconds):
     """Wait until the server answers /health; False as soon as the start command exits."""
     t0 = time.time()
     while time.time() - t0 < seconds and proc.poll() is None:
-        if qwen_up(proc.port):
+        if model_up(proc.port):
             return True
         time.sleep(0.2)
     return False
@@ -217,7 +220,7 @@ def wait_up(proc, seconds):
 
 def classify(ctx):
     """Start the model, ask once, stop it. Returns the verdict or None."""
-    proc = start_qwen()
+    proc = start_model()
     if proc is None:
         return None
     try:
@@ -227,7 +230,7 @@ def classify(ctx):
             return None
         return ask(ctx, proc.port)
     finally:
-        stop_qwen(proc)
+        stop_model(proc)
 
 
 def main():
@@ -246,18 +249,18 @@ def main():
         return
     prev = users[-1][0][:700]
     if ctx_tok < int(os.environ.get('PROMPT_GATE_MIN_CTX', MIN_CTX)) or len(prompt) < 20:
-        return  # small context (clearing saves little) or a short reply ("ok", "да, делай"): no need to wake Qwen
+        return  # small context (clearing saves little) or a short reply ("ok", "да, делай"): no need to wake the model
     ctx = (f"PREVIOUS user message:\n{prev}\n\nAssistant's last reply (truncated):\n{last_asst[:400]}\n\n"
            f"NEW user message:\n{prompt[:700]}")
     t0 = time.time()
     try:
         verdict = classify(ctx)
-        reason = 'qwen not available'
+        reason = 'model not available'
     except Exception as e:
         verdict, reason = None, type(e).__name__
     if verdict is None:  # fail open, but say so: a silent pass looks like "not a new task"
         log_event('unchecked', reason=reason, ctx_tok=ctx_tok)
-        print(json.dumps({'systemMessage': 'prompt-gate: Qwen не ответил, это сообщение не проверено на новую задачу'}, ensure_ascii=False))
+        print(json.dumps({'systemMessage': 'prompt-gate: Argus не ответил, это сообщение не проверено на новую задачу'}, ensure_ascii=False))
         return
     ms = int((time.time() - t0) * 1000)
     approx_tok = ctx_tok

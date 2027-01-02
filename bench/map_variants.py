@@ -37,7 +37,7 @@ SYS2 = ('You describe one source file for an AI coding assistant. Reply with ONE
 
 
 def ask(system, user, max_tokens):
-    body = {'model': 'qwen4-local', 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
+    body = {'model': 'argus-local', 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
             'max_tokens': max_tokens, 'temperature': 0, 'chat_template_kwargs': {'enable_thinking': False, 'reasoning_effort': 'off'}}
     _, raw = pg._http('POST', '/v1/chat/completions', json.dumps(body).encode(), timeout=600)
     return (json.loads(raw)['choices'][0]['message'].get('content') or '').strip()
@@ -46,20 +46,20 @@ def ask(system, user, max_tokens):
 class Qwen:
     def __enter__(self):
         self.proc = None
-        if not pg.qwen_up():
-            self.proc = pg.start_qwen(pg.PORT)
+        if not pg.model_up():
+            self.proc = pg.start_model(pg.PORT)
             if self.proc is None:
                 raise SystemExit('no Qwen start command')
             deadline = time.time() + 180
-            while time.time() < deadline and self.proc.poll() is None and not pg.qwen_up():
+            while time.time() < deadline and self.proc.poll() is None and not pg.model_up():
                 time.sleep(0.5)
-            if not pg.qwen_up():
+            if not pg.model_up():
                 raise SystemExit('Qwen did not start')
         return self
 
     def __exit__(self, *a):
         if self.proc:
-            pg.stop_qwen(self.proc)
+            pg.stop_model(self.proc)
 
 
 def m2(root):

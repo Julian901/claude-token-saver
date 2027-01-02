@@ -12,5 +12,5 @@ if [ -f "$SMALL_HOME/gate-lora.gguf" ]; then
   LORA+=(--logit-bias "${LOGIT_BIAS:-19969+1.6}")
 fi
 exec "$LLAMA/llama-server" -m "$SMALL_HOME/Qwen3.5-4B-Q4_K_M.gguf" "${LORA[@]}" \
-  --alias qwen4-local --host 127.0.0.1 --port "${QWEN_PORT:-18742}" --offline --no-webui --jinja \
+  --alias argus-local --host 127.0.0.1 --port "${MODEL_PORT:-${QWEN_PORT:-18742}}" --offline --no-webui --jinja \
   -c 4096 -np 1 -ngl "${SMALL_GPU_LAYERS:-28}" -ub 128 -b 512 --fit off -fa on

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """project_map: create / refresh the auto-generated map block in a project's CLAUDE.md. stdlib only, 0 Claude tokens.
 
-  project_map.py ROOT            build or refresh the deterministic block (fast), then spawn --enrich in the background if Qwen can add text
-  project_map.py ROOT --enrich   ask the local Qwen for a one-sentence summary; rewrite only the auto-map block
+  project_map.py ROOT            build or refresh the deterministic block (fast), then spawn --enrich in the background if the local model can add text
+  project_map.py ROOT --enrich   ask the local model for a one-sentence summary; rewrite only the auto-map block
 
 The block lives between <!-- auto-map:start sig=... --> and <!-- auto-map:end --> and is the ONLY part this script ever touches.
 The rest of the file ("## Notes", one line per durable fact) is written by Claude itself under the memory-gate rule in the snippet.
 A CLAUDE.md that exists without the markers is user-owned and is never touched. Any error = silent exit.
-Qwen is optional: without it the map still has stack, commands, entry points, big files and the symbol index (file -> names).
+The model is optional: without it the map still has stack, commands, entry points, big files and the symbol index (file -> names).
 """
 import hashlib, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -296,7 +296,7 @@ def spawn_enrich(root):
 
 
 def build(root):
-    """Create or refresh the block. Returns True if Qwen enrichment is worth starting."""
+    """Create or refresh the block. Returns True if model enrichment is worth starting."""
     root = Path(root)
     cm = root / 'CLAUDE.md'
     F = facts(root)
@@ -324,7 +324,7 @@ def build(root):
     return True
 
 
-# ---------- Qwen enrichment (optional) ----------
+# ---------- model enrichment (optional) ----------
 SYS = """You describe a project for an AI coding assistant, from the facts given.
 Reply with EXACTLY this line and nothing else:
 SUMMARY: <one sentence, max 25 words: what the project is and does>
@@ -361,13 +361,13 @@ def enrich(root):
     proc = port = None
     try:
         port = pg.pick_port()
-        proc = pg.start_qwen(port)
+        proc = pg.start_model(port)
         if proc is None:
             return
         deadline = time.time() + int(os.environ.get('PROJECT_MAP_START_WAIT', 90))
-        while time.time() < deadline and proc.poll() is None and not pg.qwen_up(port):
+        while time.time() < deadline and proc.poll() is None and not pg.model_up(port):
             time.sleep(0.5)
-        if not pg.qwen_up(port):
+        if not pg.model_up(port):
             return
         lines = [f"Project: {F['name']}", f"Stack: {', '.join(F['stack'])}"]
         if F['desc']:
@@ -375,7 +375,7 @@ def enrich(root):
         if F['readme']:
             lines.append('README (start):\n' + F['readme'])
         lines.append('Items:\n' + '\n'.join(f"- {i['name']} ({i['fallback'] or str(i['size']) + ' bytes'})" + (f": {i['purpose']}" if i['purpose'] else '') for i in F['items']))
-        body = {'model': 'qwen4-local', 'messages': [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': '\n'.join(lines)[:6000]}],
+        body = {'model': 'argus-local', 'messages': [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': '\n'.join(lines)[:6000]}],
                 'max_tokens': 400, 'temperature': 0, 'chat_template_kwargs': {'enable_thinking': False, 'reasoning_effort': 'off'}}
         st, raw = pg._http('POST', '/v1/chat/completions', json.dumps(body).encode(), timeout=120, port=port)
         out = json.loads(raw)['choices'][0]['message'].get('content') or ''
@@ -383,7 +383,7 @@ def enrich(root):
         return
     finally:
         if proc:
-            pg.stop_qwen(proc)
+            pg.stop_model(proc)
         lock.unlink(missing_ok=True)
     new_sum = ''
     for ln in out.splitlines():

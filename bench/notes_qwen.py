@@ -88,7 +88,7 @@ def write(writer):
     def qwen(u):
         if not think:
             return mv.ask(WRITER, u, 150)
-        body = {'model': 'qwen4-local', 'messages': [{'role': 'system', 'content': WRITER}, {'role': 'user', 'content': u}],
+        body = {'model': 'argus-local', 'messages': [{'role': 'system', 'content': WRITER}, {'role': 'user', 'content': u}],
                 'max_tokens': 3000, 'temperature': 0, 'chat_template_kwargs': {'enable_thinking': True, 'reasoning_effort': 'high'}}
         _, raw = mv.pg._http('POST', '/v1/chat/completions', json.dumps(body).encode(), timeout=900)
         return json.loads(raw)['choices'][0]['message'].get('content') or ''

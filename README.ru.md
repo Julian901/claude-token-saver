@@ -76,7 +76,7 @@ python3 install.py           # подключает её (свою команд�
 
 LoRA ([релиз argus-v1](https://github.com/Julian901/claude-token-saver/releases/tag/argus-v1), 85 МБ) обучена на переписке того же пользователя и опубликована по его решению; на чужих чатах точность не мерили. Уже лежащий `~/qwen-small/gate-lora.gguf` не заменяется (его поправку порога задаёт `LOGIT_BIAS`). Ставили до публикации LoRA: выполните обе команды ещё раз.
 
-Qwen4-35B по-прежнему работает: `scripts/download-qwen.sh` (~57 ГБ), затем путь к `scripts/start-qwen.sh` записать в `~/.claude/cache/prompt_gate.qwen_cmd`.
+Qwen4-35B по-прежнему работает: `scripts/download-qwen.sh` (~57 ГБ), затем путь к `scripts/start-qwen.sh` записать в `~/.claude/cache/prompt_gate.model_cmd`.
 
 ## Проверили и убрали
 

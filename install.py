@@ -95,7 +95,7 @@ def main():
             ups.append({'hooks': [{'type': 'command', 'command': cmd, 'timeout': timeout}]})
     if not has_hook(ups, 'CAVEMAN MODE'):  # short answers, both versions
         ups.append({'hooks': [{'type': 'command', 'command': f"echo '{CAVEMAN}'", 'timeout': 5}]})
-    ss = hooks.setdefault('SessionStart', [])  # creates/refreshes the project map; prints nothing, Qwen part runs detached
+    ss = hooks.setdefault('SessionStart', [])  # creates/refreshes the project map; prints nothing, model part runs detached
     if not a.limited and not has_hook(ss, 'project_init.py'):
         ss.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/project_init.py"}', 'timeout': 15}]})
     for groups, timeout in ((ups, 10), (ss, 10)):  # "ctx full|slim": tool profile for new sessions
@@ -132,7 +132,10 @@ def main():
         mode = CLAUDE / 'cache/prompt_gate.mode'
         if not mode.exists():
             write(mode, 'block\n', dry)
-        qcmd = CLAUDE / 'cache/prompt_gate.qwen_cmd'  # how prompt_gate starts the local model in the background
+        qcmd = CLAUDE / 'cache/prompt_gate.model_cmd'  # how prompt_gate starts the local model in the background
+        legacy = CLAUDE / 'cache/prompt_gate.qwen_cmd'  # name before the rename
+        if legacy.exists() and not qcmd.exists() and not dry:
+            legacy.rename(qcmd)
         start = f'{CLAUDE / "hooks/start-small.sh"}\n'
         cur = qcmd.read_text().strip() if qcmd.exists() else ''
         if not cur:
@@ -164,7 +167,7 @@ def main():
     say('[4/4] done. Restart Claude Code.')
     if not a.limited:
         say('      prompt_gate starts the local model (Argus) for each check and stops it right after (run scripts/download-small.sh once first);')
-        say('      edit ~/.claude/cache/prompt_gate.qwen_cmd to use another start command. Without a working model the hook lets every message through.')
+        say('      edit ~/.claude/cache/prompt_gate.model_cmd to use another start command. Without a working model the hook lets every message through.')
     if a.cleanup_legacy:
         old_skill = CLAUDE / 'skills/route'
         say(f'      legacy: hooks removed from settings.json; delete {old_skill}, ~/.config/route, ~/.claude/read-once by hand if present.')

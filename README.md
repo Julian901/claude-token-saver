@@ -87,7 +87,7 @@ Accuracy on 160 real message pairs of one user, 39 of them new tasks:
 
 The LoRA ([release argus-v1](https://github.com/Julian901/claude-token-saver/releases/tag/argus-v1), 85 MB) was trained on the chats of that same user and published by their decision; accuracy on other people's chats is not measured. A file already at `~/qwen-small/gate-lora.gguf` is kept (set `LOGIT_BIAS` to its own threshold correction). Installed before the LoRA was published: run both commands again.
 
-Qwen4-35B still works: run `scripts/download-qwen.sh` (~57 GB), then write the path of `scripts/start-qwen.sh` into `~/.claude/cache/prompt_gate.qwen_cmd`.
+Qwen4-35B still works: run `scripts/download-qwen.sh` (~57 GB), then write the path of `scripts/start-qwen.sh` into `~/.claude/cache/prompt_gate.model_cmd`.
 
 ## Tried and removed
 

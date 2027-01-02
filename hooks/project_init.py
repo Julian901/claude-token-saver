@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """SessionStart hook: make sure a real project has a CLAUDE.md with an auto-generated map. Fail-open, stdlib only, prints NOTHING
-(SessionStart stdout would be added to the context), 0 Claude tokens, never waits for Qwen (it runs in a detached background process).
+(SessionStart stdout would be added to the context), 0 Claude tokens, never waits for the local model (it runs in a detached background process).
 
 Project = nearest folder upward from the session cwd that has .git; else the cwd itself, if it looks like a project
 (a marker file such as package.json / manifest.json / pyproject.toml / requirements.txt / go.mod ..., or >= 3 source files in its root).
