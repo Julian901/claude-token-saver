@@ -47,7 +47,7 @@ class Qwen:
     def __enter__(self):
         self.proc = None
         if not pg.qwen_up():
-            self.proc = pg.start_qwen()
+            self.proc = pg.start_qwen(pg.PORT)
             if self.proc is None:
                 raise SystemExit('no Qwen start command')
             deadline = time.time() + 180

@@ -75,7 +75,7 @@ scripts/download-small.sh    # Qwen3.5-4B and llama.cpp into ~/qwen-small, sha25
 python3 install.py           # connects it (a start command of your own is kept)
 ```
 
-The hook starts it in the background and stops it after 10 idle minutes; cold start ~5 s, answers under 1 s.
+It is not kept in memory: every check and every project summary starts it and stops it right after, so no VRAM is held in between; a check takes 2–5 s.
 
 Accuracy on 160 real message pairs of one user, 39 of them new tasks:
 

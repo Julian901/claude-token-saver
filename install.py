@@ -84,7 +84,7 @@ def main():
     except FileNotFoundError:
         s = {}
     hooks, env = s.setdefault('hooks', {}), s.setdefault('env', {})
-    strip_legacy(hooks, env, OWN_OLD_CMD + (LEGACY_CMD if a.cleanup_legacy else ()) + (FULL_ONLY if a.limited else ()))
+    strip_legacy(hooks, env, OWN_OLD_CMD + ('prompt_gate.py --warm',) + (LEGACY_CMD if a.cleanup_legacy else ()) + (FULL_ONLY if a.limited else ()))
     if a.cleanup_legacy:
         env.pop('READ_ONCE_MODE', None)
     ups = hooks.setdefault('UserPromptSubmit', [])
@@ -95,9 +95,6 @@ def main():
             ups.append({'hooks': [{'type': 'command', 'command': cmd, 'timeout': timeout}]})
     if not has_hook(ups, 'CAVEMAN MODE'):  # short answers, both versions
         ups.append({'hooks': [{'type': 'command', 'command': f"echo '{CAVEMAN}'", 'timeout': 5}]})
-    st = hooks.setdefault('Stop', [])  # warms the local Qwen in the background when the chat is long, so the next prompt does not wait for it
-    if not a.limited and not has_hook(st, 'prompt_gate.py --warm'):
-        st.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/prompt_gate.py"} --warm', 'timeout': 10}]})
     ss = hooks.setdefault('SessionStart', [])  # creates/refreshes the project map; prints nothing, Qwen part runs detached
     if not a.limited and not has_hook(ss, 'project_init.py'):
         ss.append({'hooks': [{'type': 'command', 'command': f'python3 {CLAUDE / "hooks/project_init.py"}', 'timeout': 15}]})
@@ -166,7 +163,7 @@ def main():
 
     say('[4/4] done. Restart Claude Code.')
     if not a.limited:
-        say('      prompt_gate warms the local model (Argus) in the background once the chat is 15k+ tokens and stops it after 10 idle minutes (run scripts/download-small.sh once first);')
+        say('      prompt_gate starts the local model (Argus) for each check and stops it right after (run scripts/download-small.sh once first);')
         say('      edit ~/.claude/cache/prompt_gate.qwen_cmd to use another start command. Without a working model the hook lets every message through.')
     if a.cleanup_legacy:
         old_skill = CLAUDE / 'skills/route'

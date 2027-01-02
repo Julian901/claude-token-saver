@@ -360,16 +360,15 @@ def enrich(root):
         return
     proc = port = None
     try:
-        if not pg.qwen_up():
-            port = pg.pick_port()  # a second copy if prompt_gate's one holds the default port but does not answer yet
-            proc = pg.start_qwen(port)
-            if proc is None:
-                return
-            deadline = time.time() + int(os.environ.get('PROJECT_MAP_START_WAIT', 90))
-            while time.time() < deadline and proc.poll() is None and not pg.qwen_up(port):
-                time.sleep(0.5)
-            if not pg.qwen_up(port):
-                return
+        port = pg.pick_port()
+        proc = pg.start_qwen(port)
+        if proc is None:
+            return
+        deadline = time.time() + int(os.environ.get('PROJECT_MAP_START_WAIT', 90))
+        while time.time() < deadline and proc.poll() is None and not pg.qwen_up(port):
+            time.sleep(0.5)
+        if not pg.qwen_up(port):
+            return
         lines = [f"Project: {F['name']}", f"Stack: {', '.join(F['stack'])}"]
         if F['desc']:
             lines.append('Description: ' + F['desc'])
@@ -383,7 +382,7 @@ def enrich(root):
     except Exception:
         return
     finally:
-        if proc and os.environ.get('PROMPT_GATE_KEEP') != '1':
+        if proc:
             pg.stop_qwen(proc)
         lock.unlink(missing_ok=True)
     new_sum = ''
