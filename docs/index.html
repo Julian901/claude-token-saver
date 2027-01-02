@@ -90,6 +90,7 @@ th { font-weight: 400; color: var(--muted); }
 .code { position: relative; margin-top: 24px; }
 pre { background: var(--panel); padding: 20px; overflow-x: auto; font-size: 14px; line-height: 1.8; }
 .copy { position: absolute; top: 8px; right: 8px; min-height: 44px; padding: 0 16px; background: var(--bg); border: 1px solid var(--line); font: italic 17px var(--serif); color: var(--ink); cursor: pointer; }
+.sub { text-align: center; margin-top: 64px; }
 footer { border-top: 1px solid var(--line); padding: 40px 0 56px; text-align: center; color: var(--muted); }
 
 @media (max-width: 760px) {
@@ -344,6 +345,19 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 56px; text-align: ce
       <tr><td><span lang="en">batch</span><span lang="ru">батч</span></td><td>-b 512 -ub 128</td></tr>
     </tbody></table></div>
   </div>
+  <h3 class="sub"><span lang="en">Why 4B and not 2B</span><span lang="ru">Почему 4B, а не 2B</span></h3>
+  <p class="lead"><span lang="en">Qwen3.5-2B was then fine-tuned the same way, on the same data, with the same three amounts of synthetic examples. It is lighter and faster, but less accurate, so Argus stayed on 4B.</span><span lang="ru">Qwen3.5-2B потом дообучили так же: те же данные и те же три объёма синтетики. Она легче и быстрее, но ошибается чаще, поэтому Argus остался на 4B.</span></p>
+  <div class="scroll"><table>
+    <thead><tr><th scope="col"><span lang="en">With LoRA</span><span lang="ru">С LoRA</span></th><th scope="col">Qwen3.5-2B</th><th scope="col">Argus (4B)</th></tr></thead>
+    <tbody>
+      <tr><td><span lang="en">New tasks found of 39, at most 5 false alarms</span><span lang="ru">Найдено новых задач из 39 при не более 5 ложных</span></td><td>26</td><td>33</td></tr>
+      <tr><td><span lang="en">New tasks found of 14, hand-written set</span><span lang="ru">Найдено из 14 на рукописном наборе</span></td><td>12</td><td>14</td></tr>
+      <tr><td><span lang="en">Project summaries</span><span lang="ru">Описания проектов</span></td><td><span lang="en">invent details</span><span lang="ru">выдумывают детали</span></td><td><span lang="en">stick to the facts more closely</span><span lang="ru">ближе к фактам</span></td></tr>
+      <tr><td><span lang="en">Video memory</span><span lang="ru">Видеопамять</span></td><td><span lang="en">1.6 GB</span><span lang="ru">1,6 ГБ</span></td><td><span lang="en">2.7 GB</span><span lang="ru">2,7 ГБ</span></td></tr>
+      <tr><td><span lang="en">Median verdict time</span><span lang="ru">Время вердикта (медиана)</span></td><td><span lang="en">0.06 s</span><span lang="ru">0,06 с</span></td><td><span lang="en">0.26 s</span><span lang="ru">0,26 с</span></td></tr>
+    </tbody>
+  </table></div>
+  <p class="lead"><span lang="en">In the first row each model got its own best threshold on the check set itself, so both numbers are upper bounds.</span><span lang="ru">В первой строке порог для каждой модели подобран на самом проверочном наборе, так что обе цифры это верхняя граница.</span></p>
   <p class="lead">
     <span lang="en">Not done: refusal removal, tool routing, GRPO. A one-word verdict and a one-line summary call no tools and take no multi-step actions.</span>
     <span lang="ru">Не делали: снятие отказов, маршрутизацию инструментов, GRPO. Вердикт из одного слова и одна фраза не вызывают инструментов и не идут в несколько шагов.</span>
